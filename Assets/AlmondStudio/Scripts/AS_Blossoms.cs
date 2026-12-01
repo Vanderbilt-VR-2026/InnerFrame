@@ -136,6 +136,33 @@ namespace InnerFrame.AlmondStudio
             return n;
         }
 
+        /// <summary>How many blossoms and buds the tree has (the room shares them by this index: AlmondLink).</summary>
+        public int Count => blossoms.Count;
+
+        /// <summary>Which blossoms are open, as bits (bit i % 32 of word i / 32: the i-th blossom), for the room. Every
+        /// headset builds the same blossoms in the same order from the tree's seed, so the indices agree.</summary>
+        public void ReadOpen(int[] bits)
+        {
+            System.Array.Clear(bits, 0, bits.Length);
+            for (int i = 0; i < blossoms.Count && i < bits.Length * 32; i++)
+                if (blossoms[i].openAt >= 0f) bits[i >> 5] |= 1 << (i & 31);
+        }
+
+        /// <summary>Opens the blossoms another player opened (bits as ReadOpen), as if the beam had passed. Returns how many.</summary>
+        public int OpenFromRoom(int[] bits)
+        {
+            int n = 0;
+            float now = Time.time;
+            for (int i = 0; i < blossoms.Count && i < bits.Length * 32; i++)
+            {
+                var b = blossoms[i];
+                if (b.stayBud || b.openAt >= 0f || (bits[i >> 5] & (1 << (i & 31))) == 0) continue;
+                Open(b, now + (float)rnd.NextDouble() * 0.12f);
+                n++;
+            }
+            return n;
+        }
+
         /// <summary>The ending: every bud still closed (except those that stay buds) opens, in a wave from the trunk out.</summary>
         public void OpenAllInAWave(float seconds)
         {

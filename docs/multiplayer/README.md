@@ -13,6 +13,7 @@ Code: `Assets/Script/Network/`.
 | `NetworkPlayer` | The avatar. Copies your headset and controllers onto it; your own copy is hidden. |
 | `NetworkGrabbable` | Makes a grab object shared (see below). |
 | `StarryNightLink` | On each avatar: shares The Starry Night's progress and its lantern, sketchbook and page (`docs/starry-night/README.md` → Two players). |
+| `AlmondLink` | On each avatar: shares Almond Studio's story, its blossoms and the brush (`docs/almond/README.md` → Two players). |
 | `Editor/NetworkPlayerPrefabBuilder` | Builds `Resources/NetworkPlayer.prefab`. Menu: **InnerFrame → Multiplayer → Rebuild Network Player Prefab**. |
 | `Editor/PaintedAvatarBuilder` | Builds the Painted Bedroom's avatar, `Resources/NetworkPlayer_PaintedBedroom.prefab`, and its textures, materials and meshes in `PaintedAvatar/`. Menu: **InnerFrame → Multiplayer → Rebuild Painted Bedroom Avatar**. |
 | `Editor/NetworkGrabbableMenu` | Makes many objects shared at once (see below). |
@@ -188,6 +189,11 @@ Same setup as the other scenes: `NetworkSession` joins `InnerFrame_StarryNight` 
 runtime, so instead of `NetworkGrabbable` the scene is shared by `StarryNightLink` on each avatar, the same pattern as
 `MirrorLink`: each player writes its own avatar's state, everyone reads it. See `docs/starry-night/README.md` → Two
 players.
+
+## Almond Studio
+
+Same pattern as The Starry Night: `NetworkSession` joins `InnerFrame_AlmondStudio` by itself, and the scene, built at
+runtime, is shared by `AlmondLink` on each avatar. See `docs/almond/README.md` → Two players.
 
 ## Not synced (yet)
 

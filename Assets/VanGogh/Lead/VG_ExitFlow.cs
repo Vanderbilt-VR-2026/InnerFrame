@@ -74,6 +74,10 @@ public class VG_ExitFlow : MonoBehaviour
                 Walk(dt);   // he walks on under it
                 if (Gold == null) { Show(true); Open(); }   // gone, and we're still here: no scene change
                 break;
+            case Beat.Leaving:
+                // A rejected load or failed departure hook can leave the visitor in this same painting.
+                if (fader != null && !fader.IsTransitioning && !string.IsNullOrEmpty(fader.LastFailure)) Open();
+                break;
         }
     }
 
@@ -85,7 +89,13 @@ public class VG_ExitFlow : MonoBehaviour
         if (Now != Beat.Choosing) return;
         card.Hide();
         Debug.Log($"[VG_ExitFlow] {(answer == 0 ? Follow : Back)}");
-        if (answer != 0) { Now = Beat.Leaving; GoBack(); return; }
+        if (answer != 0)
+        {
+            Now = Beat.Leaving;
+            GoBack();
+            fader = FindAnyObjectByType<SceneFader>();   // GoBack creates it on the first departure
+            return;
+        }
         Now = Beat.Walking;
         WalkAt = Clock;
         fader = FindAnyObjectByType<SceneFader>();   // none in the edit-mode checks

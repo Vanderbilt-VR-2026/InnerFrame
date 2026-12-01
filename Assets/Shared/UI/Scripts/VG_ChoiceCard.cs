@@ -78,6 +78,7 @@ public class VG_ChoiceCard : MonoBehaviour
             card.rings[i].color = Look.Idle;
             var button = VG_UI.Picture(answers[i], box.transform, Look.ButtonSprite(ui), new Vector2(0.5f, 0.5f), at, size, Look.Slice, onTop);
             button.color = settings.plateTint;
+            button.raycastTarget = true;
             var label = VG_UI.Label("Label", button.transform, ui.font, settings.Cap(settings.lineCap), settings.lineColour, new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, onTop);
             label.text = answers[i];
             label.raycastTarget = false;

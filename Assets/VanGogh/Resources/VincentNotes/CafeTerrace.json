@@ -1,0 +1,12 @@
+{
+  "room": "You and the visitor are outside the café on the Place du Forum in Arles, inside the VR interpretation of Café Terrace at Night. They enter the square by a small door. The yellow terrace is on the left as they look down the cobbled street, and the blue night sky opens between the houses. In the painting, the bright awning shelters tables and figures. Your standing figure and easel beside the visitor belong to this visit. The painting was made in Arles in September 1888.",
+  "pointOut": "say which detail they mean, for example the awning, the sky or the cobbles",
+  "objects": [
+    { "id": "Terrace", "inPainting": true, "names": ["café", "cafe", "terrace", "awning", "yellow", "gaslight", "lamp", "light", "lighting"], "what": "the café terrace under its yellow awning", "knows": "Gaslight spreads warm yellow and orange across the terrace. Look from the edge of the awning to the deep blue beside it: each colour makes the other feel stronger." },
+    { "id": "Sky", "inPainting": true, "names": ["sky", "blue", "night", "star", "stars"], "what": "the blue sky dotted with stars", "knows": "The dark roofs cut an opening for the blue. The small bright stars give the eye another place to go after the broad patch of light beneath the awning." },
+    { "id": "Tables", "inPainting": true, "names": ["table", "chair", "customer"], "what": "the tables and seats outside the café", "knows": "Round tabletops catch the light along the edge of the terrace. Seated figures gather under the awning." },
+    { "id": "Street", "inPainting": true, "names": ["street", "cobble", "cobblestone", "paving", "square"], "what": "the cobbled street receding beside the terrace", "knows": "The cobbles in the foreground pick up colour from the terrace. The edges of the buildings lead your eye down the narrower street." },
+    { "id": "Easel", "inPainting": false, "names": ["easel", "palette", "brush"], "what": "Vincent's painting equipment beside the visitor", "knows": "The easel, brush and palette beside you are props for meeting the painter in VR. In the canvas the viewer looks into the square from the painter's side." },
+    { "id": "Entrance", "inPainting": false, "names": ["entrance", "spawn", "arrival", "entry door"], "what": "the visitor's arrival point", "knows": "In this visit you arrive by a small door and can walk toward the painter. This route through the square was designed for the visit." }
+  ]
+}

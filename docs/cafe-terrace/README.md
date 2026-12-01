@@ -1,4 +1,8 @@
-# Café Terrace at Night (environment, first pass)
+# Café Terrace at Night
+
+The Gallery painting menu and the Bedroom's Follow Vincent exit both lead to this scene. See [Meeting Vincent](vincent.md) for the controls, painting sources, test record and handoff to #218 and #217.
+
+## Environment baseline (November 11)
 
 Owner: Charlyne (Sprint 4, #141). The square in front of the café in Arles at night: the yellow wall and awning, the
 terrace with its tables, the cobbled street running down between blue houses, a starry sky. The visitor walks in; Vincent
@@ -61,8 +65,7 @@ tuned to this scene's target image; more stars than hers, as in the painting.
 
 The rig is 0.8, as in every scene. The set is modelled in real metres and scaled 0.9 at runtime
 (`CT_Layout.worldScale`), so it feels 1.125× real size: chosen on a Quest 3 on 2026-11-11 (at 0.8, which is 1:1 and
-what the Bedroom uses today, it felt a little small). Both numbers are in the layout only. Vincent, when he is added,
-has to be scaled by the same 0.9 / 0.8.
+what the Bedroom uses today, it felt a little small). Both numbers come from the layout. The standing Vincent uses their ratio, 0.9 / 0.8.
 
 ## Hooks for the rest of the journey
 
@@ -86,5 +89,5 @@ tree and carriage are not in yet. Draw calls in a frame and frame rate on a head
 ## Headset tests wanted
 
 1. Does it hold 72 fps standing by the terrace and looking down the street?
-2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.8)?
+2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.9)?
 3. Can you walk and teleport onto the terrace and along the street to its end without getting stuck?

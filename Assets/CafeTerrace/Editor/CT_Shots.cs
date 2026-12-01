@@ -18,6 +18,37 @@ namespace InnerFrame.CafeTerrace.EditorTools
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Render Check Views")]
         public static void RunMenu() => Run(Path.Combine("Logs", "CT_shots"));
 
+        [MenuItem("Tools/InnerFrame/Cafe Terrace/Check Vincent in Play Mode")]
+        public static void CheckMeeting()
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (!Application.isPlaying || scene.path != CT_Setup.ScenePath)
+                throw new InvalidOperationException("Enter Café Terrace in Play Mode, then run this check.");
+
+            var roots = scene.GetRootGameObjects();
+            var talker = roots.SelectMany(r => r.GetComponentsInChildren<SpeechToProxy>()).Single();
+            var boot = roots.SelectMany(r => r.GetComponentsInChildren<CT_Bootstrap>()).Single();
+            if (boot.Vincent != talker || talker.voice == null || talker.GetComponentInChildren<VG_DialogueUI>() == null)
+                throw new InvalidOperationException("Expected the Café actor with one connected voice and the shared dialogue UI.");
+            if (boot.World.GetComponentsInChildren<MeshRenderer>().Any(r => r.name == "PH_Vincent" || r.name == "PH_Easel"))
+                throw new InvalidOperationException("A stand-in is still visible.");
+            var animator = talker.GetComponentInChildren<Animator>();
+            if (animator == null || !animator.isHuman || animator.runtimeAnimatorController == null)
+                throw new InvalidOperationException("Vincent's standing rig or controller is missing.");
+            var context = talker.QuestionContext?.Invoke("Why does the yellow awning stand out against the blue sky?");
+            var easel = talker.QuestionContext?.Invoke("Did you paint this easel?");
+            var notes = VincentObjectTalk.Load(scene.name);
+            if (notes == null || context == null ||
+                !context.Contains(notes.objects.Single(n => n.id == "Terrace").knows) ||
+                !context.Contains(notes.objects.Single(n => n.id == "Sky").knows) ||
+                easel == null || !easel.Contains(VincentObjectTalk.NotPainted))
+                throw new InvalidOperationException("The shared conversation did not resolve the two painted details and the VR easel.");
+
+            Debug.Log($"[CT] Meeting check passed in {scene.name}: one talker, rig, voice, UI and Café context. " +
+                $"Head bone at {animator.GetBoneTransform(HumanBodyBones.Head).position:F2}; actor at {talker.transform.position:F2}. " +
+                "No microphone or service request was made.");
+        }
+
         public static void RunBatch()
         {
             var args = Environment.GetCommandLineArgs();

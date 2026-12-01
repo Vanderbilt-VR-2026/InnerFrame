@@ -64,6 +64,10 @@ namespace InnerFrame.CafeTerrace
             actor.name = "CT_Vincent";
             actor.transform.localScale = Vector3.one * (layout.worldScale / layout.rigScale);
 
+            // Leave room beside his brush arm when he turns or leans toward a visitor.
+            var easel = actor.transform.Find("VG_Easel");
+            if (easel != null) easel.localPosition += Vector3.right * 0.46f;
+
             // The shared standing prefab also serves the Bedroom. Its mirror quest must never start in the square.
             var mirror = actor.GetComponent<MirrorScene>();
             if (mirror != null) { mirror.enabled = false; Destroy(mirror); }

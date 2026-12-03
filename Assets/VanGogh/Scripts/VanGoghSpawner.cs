@@ -34,11 +34,9 @@ public static class VanGoghSpawner
     static readonly Vector3 VincentAt = new Vector3(-1.45f, 0f, 0.65f);
     static readonly Vector3 ArrivalAt = new Vector3(0.2f, 0f, -0.45f);   // keep equal to Marker_Spawn in the room data
     static readonly float VincentTurn = Mathf.Atan2(ArrivalAt.x - VincentAt.x, ArrivalAt.z - VincentAt.z) * Mathf.Rad2Deg;   // about 124
-    // His eyes are level with the player's, so the two of you look at each other while you talk. The XR rig is
-    // scaled 0.8 here (PaintedBedroomPhysicsTable.rigScale), so a standing visitor's eyes, about 1.60 m, are at
-    // 1.28 m in the room; his are 1.55 m up the 1.70 m model (measured on the mesh). Follow the rig scale if it
-    // changes. Sizing him from the door on his wall (2.32 m) ignored the rig scale and made him tower over you.
-    const float VincentScale = 1.60f * 0.8f / 1.55f;   // 0.826: 1.40 m in the room, 1.75 m as it feels
+    // 1.70 m in the room, as in The Starry Night (Cici, 2026-11-17; the model is 1.70 m at scale 1). It was 0.826 (1.40 m),
+    // his eyes level with a standing visitor's at the room's 0.8 rig (1.28 m); now his eyes are at 1.55 m.
+    const float VincentScale = 1f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Bootstrap() => SceneManager.sceneLoaded += OnSceneLoaded;
@@ -58,12 +56,18 @@ public static class VanGoghSpawner
         vincent.name = "VG_Vincent";
         vincent.transform.localScale = Vector3.one * VincentScale;
         SceneManager.MoveGameObjectToScene(vincent, scene);
+        VG_BedroomExit.Build(vincent);   // the way on: his question, the card, the door and the stairs (2026-11-17)
+        BedroomSpeakSign.Attach(vincent);
         Debug.Log($"[VanGogh] Vincent at {at:F2}, turned {VincentTurn} deg, scale {VincentScale}");
         return vincent;
     }
 
     public static GameObject SpawnPortrait(Scene scene)
     {
+        // Part B (2026-11-12): the Gallery hangs the portrait itself, its picture and frame, at Slot_SelfPortrait
+        // (GalleryLayoutSetup, from GalleryLayout.asset); only Vincent's voice is added here, as before.
+        var own = GameObject.Find("Slot_SelfPortrait");
+        if (own != null) return GiveVoice(scene, own.transform);
         var slot = GameObject.Find("Slot_Bedroom");
         if (slot == null) { Debug.LogWarning("[VanGogh] Gallery has no Slot_Bedroom, so the portrait isn't shown."); return null; }
 
@@ -89,6 +93,22 @@ public static class VanGoghSpawner
         talker.voice = AddVoice(root);
         talker.labelOffset = new Vector3(0f, -(PortraitSize.y / 2f + FrameBorder), CaptionOut);   // under the frame
         Debug.Log($"[VanGogh] Portrait at {root.transform.position:F3}, facing {root.transform.forward:F2}");
+        return root;
+    }
+
+    /// <summary>His voice at a portrait the Gallery already hangs: VanGogh_Portrait at the slot (the picture's centre, facing
+    /// the room), talking through SpeechToProxy, its caption under the frame, exactly as on the portrait made below.</summary>
+    static GameObject GiveVoice(Scene scene, Transform slot)
+    {
+        var root = new GameObject("VanGogh_Portrait");
+        SceneManager.MoveGameObjectToScene(root, scene);
+        root.transform.SetPositionAndRotation(slot.position, slot.rotation);
+        var picture = slot.GetComponentInChildren<Renderer>();
+        float height = picture != null ? picture.bounds.size.y : PortraitSize.y;
+        var talker = root.AddComponent<SpeechToProxy>();
+        talker.voice = AddVoice(root);
+        talker.labelOffset = new Vector3(0f, -(height / 2f + FrameBorder * 0.6f), CaptionOut);   // under the frame
+        Debug.Log($"[VanGogh] Portrait's voice at {root.transform.position:F3}, facing {root.transform.forward:F2} (the Gallery's Slot_SelfPortrait)");
         return root;
     }
 

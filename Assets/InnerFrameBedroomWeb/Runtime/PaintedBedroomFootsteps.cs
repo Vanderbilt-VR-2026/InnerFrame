@@ -16,7 +16,7 @@ namespace InnerFrame.PaintedBedroom
     /// </summary>
     public class PaintedBedroomFootsteps : MonoBehaviour
     {
-        const float StrideLength = 1f;         // in the player's own size: 2.5 steps a second at full stick, whose speed is 2.5 of the same units a second
+        const float StrideLength = 0.5f;       // in the player's own size: 1.5 steps a second at full stick (0.75 of the same units a second), a slow walk's cadence
         const float MaxFrameMove = 0.5f;       // metres: more than this in one frame was a jump, not a step
         const float WalkVolume = 0.3f;
         const float TeleportVolume = 0.4f;

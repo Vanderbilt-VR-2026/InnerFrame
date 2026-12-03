@@ -205,7 +205,7 @@ namespace InnerFrame.StarryNight
     /// a warp or absent locomotion intent resets it.</summary>
     public sealed class SN_FootstepDistance
     {
-        public const float Stride = 1f, MaxFrameDistance = .5f;
+        public const float Stride = .5f, MaxFrameDistance = .5f;   // 0.5 m: about 1.5 steps a second at the rig's 0.75 m/s walk
         Vector3 last;
         float travelled;
         bool initialized;

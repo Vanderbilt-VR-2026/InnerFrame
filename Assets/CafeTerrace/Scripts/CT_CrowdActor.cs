@@ -48,7 +48,9 @@ namespace InnerFrame.CafeTerrace
             mixer.SetInputWeight(1, 1 - weight);
         }
 
-        void LateUpdate()
+        void LateUpdate() => PlaceSeatedFeet();
+
+        public void PlaceSeatedFeet()
         {
             if (!plantSeatedFeet) return;
             PlantFoot(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, ankleHeights.x);

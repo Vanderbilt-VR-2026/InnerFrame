@@ -47,15 +47,16 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 var walk = Clip("Walking");
                 string Model(int id) => Path.GetFileNameWithoutExtension(Directory.GetFiles(Source, $"{id:D2}_*.fbx").Single());
                 // Offsets are measured from the chair center in Cafe layout space.
-                void Seated(int id, string chair, float offsetX, float offsetZ, float yaw,
+                CT_CrowdActor Seated(int id, string chair, float offsetX, float offsetZ, float yaw,
                     float phase, float height = 1.28f, string name = null, float seatHeight = SeatHeight)
                 {
                     var pelvis = Place(chair) + new Vector3(offsetX, 0, offsetZ);
-                    Actor(crowd, Model(id), sit, pelvis, yaw, height, phase, true, null, name, seatHeight);
+                    return Actor(crowd, Model(id), sit, pelvis, yaw, height, phase, true, null, name, seatHeight);
                 }
                 Seated(1, "Chair_01", -0.05674f, -0.06860f, 149.7519f, 0.05f);
                 Seated(2, "Chair_16", 0.11716f, -0.01062f, 165.5431f, 0.42f, height: 1.1648f);
-                Seated(3, "Chair_19", -.0306f, -.0583f, 149f, .71f, height: 1.1264f, seatHeight: SeatHeight - .014f);
+                var rust = Seated(3, "Chair_19", -.0306f, -.0583f, 149f, .71f, height: 1.1264f, seatHeight: SeatHeight - .014f);
+                CT_RustCoatSeat.Fit(rust, Source + "RustCoatSeated.asset", SeatHeight);
                 Seated(1, "Chair_04", 0.12984f, -0.13538f, 218.5154f, 0.65f, name: "RearDark");
                 Seated(2, "Chair_06", -0.00917f, -0.09672f, 175.7292f, 0.92f, name: "RearTan");
                 Actor(crowd, Model(4), walk, new Vector3(0,0,9.5f), 0, 1.25f, 0, false, idle);
@@ -92,7 +93,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
             return mat;
         }
 
-        static void Actor(GameObject crowd, string model, AnimationClip clip, Vector3 at, float yaw,
+        static CT_CrowdActor Actor(GameObject crowd, string model, AnimationClip clip, Vector3 at, float yaw,
             float height, float phase, bool seated = false, AnimationClip arrival = null, string variant = null, float seatHeight = SeatHeight)
         {
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(Source + model + ".fbx");
@@ -167,6 +168,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 Debug.Log($"CT_FIT {anchor.name} posed height={span*scale:F3} sole={at.y:F3} at={at:F3}");
             }
             finally { graph.Destroy(); Object.DestroyImmediate(mesh); Object.DestroyImmediate(probe); }
+            return actor;
         }
 
         // Lowest clothing surface on the vertical line through the pelvis, above the shins.

@@ -20,6 +20,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
         static readonly Dictionary<string,float> change = new();
         static readonly Dictionary<string,Vector2> clearance = new();
         static float walkEnded, startingZ;
+        static int rustChairSamples;
         static CT_CrowdReview() => EditorApplication.update += Tick;
 
         public static void Run()
@@ -82,6 +83,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 var horse=root.Find("CT_DraftHorse").GetComponent<MeshFilter>().sharedMesh.bounds.center;
                 float facing=Vector3.Dot(Vector3.ProjectOnPlane(knees-hip,Vector3.up).normalized,Vector3.ProjectOnPlane(horse-hip,Vector3.up).normalized);
                 File.AppendAllText(Folder+"runtime.txt",$"Driver toward horse dot={facing:F4}, head={head:F3}, front roof edge z=20.04, head-to-edge={20.04f-head.z:F3} layout metres, cushion top=1.246.\n");
+                File.AppendAllText(Folder+"runtime.txt", $"Rust coat against full chair mesh: {rustChairSamples} samples without crossings.\n");
                 foreach (var entry in clearance)
                     File.AppendAllText(Folder+"runtime.txt",$"{entry.Key}: clearance range [{entry.Value.x:F4}, {entry.Value.y:F4}] layout metres\n");
                 File.AppendAllText(Folder+"runtime.txt",$"Walk first sample z={startingZ:F3}, arrived z={youth.transform.localPosition.z:F3} after {walkEnded:F2}s.\n");
@@ -127,6 +129,11 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 Vector3 Joint(HumanBodyBones b) => world.InverseTransformPoint(actor.animator.GetBoneTransform(b).position);
                 if (samples % 6 == 0 && actor.plantSeatedFeet)
                     SaveGeometry(actor.name + samples, verts, mesh.triangles);
+                if (actor.name == "03_rust_coat_patron" && samples % 6 == 0)
+                {
+                    CheckChairContact(world, verts, mesh.triangles);
+                    rustChairSamples++;
+                }
                 var hip = Joint(HumanBodyBones.Hips);
                 float floor = actor.transform.localPosition.y;
                 float seat = CT_CrowdSetup.SeatSurface(verts,mesh.triangles,hip,floor+.22f);
@@ -145,6 +152,35 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 Track(actor.name+" right shoe",rightSole-footSurface);
             }
             finally { Object.DestroyImmediate(mesh); }
+        }
+
+        // Test the posed garment edges against both sides of the actual chair, including the seat.
+        static void CheckChairContact(Transform world, Vector3[] verts, int[] indices)
+        {
+            var filter = world.Find("CT_Chairs").GetComponentInChildren<MeshFilter>();
+            var chair = filter.gameObject.AddComponent<MeshCollider>();
+            try
+            {
+                chair.sharedMesh = filter.sharedMesh;
+                Physics.SyncTransforms();
+                var vertices = verts.Select(world.TransformPoint).ToArray();
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    for (int edge = 0; edge < 3; edge++)
+                    {
+                        var a = vertices[indices[i + edge]];
+                        var b = vertices[indices[i + (edge + 1) % 3]];
+                        var delta = b - a;
+                        float length = delta.magnitude;
+                        if (length < .00001f) continue;
+                        var direction = delta / length;
+                        if (chair.Raycast(new Ray(a, direction), out _, length) ||
+                            chair.Raycast(new Ray(b, -direction), out _, length))
+                            throw new InvalidDataException($"Rust coat crosses the chair at playback sample {samples}.");
+                    }
+                }
+            }
+            finally { Object.DestroyImmediate(chair); }
         }
 
         static void CaptureFurniture(Transform world)

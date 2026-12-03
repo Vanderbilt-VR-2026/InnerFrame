@@ -11,7 +11,7 @@ namespace InnerFrame.Gallery
     /// no player transform drives its position, rotation or scale afterwards.</summary>
     public sealed class GalleryWelcomeSign : MonoBehaviour
     {
-        public enum Page { Home, Mode, Guided }
+        public enum Page { Home, Mode, Guided, Visit }
         public Texture2D paintedIcons;
         public Font paintedFont;
         public Sprite woodButton;
@@ -30,7 +30,7 @@ namespace InnerFrame.Gallery
         public static readonly Color Ink = new Color32(73, 35, 15, 255);
         RectTransform home, modes, guided;
         Text status, next;
-        Button begin;
+        Button begin, trail;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => Current = null;
@@ -97,25 +97,147 @@ namespace InnerFrame.Gallery
             VG_PanelInteraction.Attach(Content, null, DisplayCanvas);
             home = PageRoot("Home"); modes = PageRoot("Experience Mode");
             guided = PageRoot("Guided start");
-            Label(home, "Welcome to InnerFrame", new Vector2(0, 215), new Vector2(940, 110), 53);
+            Label(home, "Welcome to InnerFrame", new Vector2(-177, 218), new Vector2(592, 105), 47);
             ControlsButton = PaintedChoice("Controls", new Vector2(-247, -25), 0, OpenControls);
             ModeButton = PaintedChoice("Experience Mode", new Vector2(247, -25), 1, () => Show(Page.Mode));
-            status = Label(home, "", new Vector2(0, -246), new Vector2(930, 48), 23);
+            status = Label(home, "", new Vector2(0, -246), new Vector2(930, 78), 30);
 
             Label(modes, "How would you like to explore?", new Vector2(0, 220), new Vector2(950, 65), 37);
             Choice(modes, "Explore Freely", "Choose any painting.\nGo at your own pace.", new Vector2(-247, -25),
                 () => { GalleryExperience.Select(GalleryExperience.Mode.Free); Show(Page.Home); });
-            Choice(modes, "Follow Vincent", "Follow his story,\nstarting in The Bedroom.", new Vector2(247, -25),
+            Choice(modes, "Follow Vincent", "Follow his story\nfrom the next stop.", new Vector2(247, -25),
                 () => { GalleryExperience.Select(GalleryExperience.Mode.Guided); Show(Page.Guided); });
             SmallButton(modes, "Back", new Vector2(0, -235), () => Show(Page.Home));
 
             Label(guided, "Follow Vincent", new Vector2(0, 220), new Vector2(950, 65), 43);
             next = Label(guided, "", new Vector2(0, 88), new Vector2(920, 100), 33);
-            Label(guided, "You can return here to change your mode.", new Vector2(0, -15), new Vector2(920, 65), 25);
-            begin = SmallButton(guided, "Begin", new Vector2(0, -120), StartGuided);
+            Label(guided, "Look down and follow the gold trail to the painting.", new Vector2(0, -10), new Vector2(940, 70), 33);
+            trail = SmallButton(guided, "Follow trail", new Vector2(-165, -120), () => Show(Page.Home));
+            begin = SmallButton(guided, "Enter now", new Vector2(165, -120), StartGuided);
+            begin.name = "Begin"; // Preserve the original shortcut identifier for existing input bindings.
             SmallButton(guided, "Back", new Vector2(0, -235), () => Show(Page.Home));
+            BuildVisit();
             Refresh();
         }
+        // A third destination on the fixed sign, separate from the two large home controls.
+        // The visitor opens it on demand, so the Gallery's blank-frame reveal is never covered.
+        public Button VisitButton { get; private set; }
+        public Button VisitBackButton { get; private set; }
+        public Text VisitCountLabel { get; private set; }
+        public RawImage VisitPreview { get; private set; }
+        RectTransform visit, frame;
+        Text visitTitle, visitSummary, caption, artworkNote;
+        Text[] numbers, stops, badges;
+        Image[] washes;
+        string[] story;
+        GalleryPainting almond;
+
+        static Image Wash(Transform parent, string name, Vector2 at, Vector2 size, Color color)
+        {
+            var image = Rect(parent, name, at, size).gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        void BuildVisit()
+        {
+            visit = PageRoot("My visit");
+            VisitButton = Button(home, "My visit", new Vector2(307, 218), new Vector2(333, 102), () => Show(Page.Visit));
+            VisitCountLabel = Label(VisitButton.transform, "", Vector2.zero, new Vector2(307, 74), 37);
+            visitTitle = Label(visit, "", new Vector2(0, 231), new Vector2(948, 74), 49);
+            visitSummary = Label(visit, "", new Vector2(0, 167), new Vector2(948, 52), 31);
+            var order = VG_StoryOrder.Load();
+            story = order == null ? Array.Empty<string>() :
+                Array.ConvertAll(Array.FindAll(order.stops, s => s.ready), s => s.scene);
+            numbers = new Text[story.Length];
+            stops = new Text[story.Length];
+            badges = new Text[story.Length];
+            washes = new Image[story.Length];
+            for (int i = 0; i < story.Length; i++)
+            {
+                float stride = 304f / story.Length;
+                var strip = Wash(visit, "Visit row " + (i + 1), new Vector2(-203, 133 - stride * (i + .5f)),
+                    new Vector2(524, stride - 7), Color.clear);
+                washes[i] = strip;
+                numbers[i] = Label(strip.transform, "", new Vector2(-221, 0), new Vector2(65, 60), 32);
+                stops[i] = Label(strip.transform, "", new Vector2(29, 0), new Vector2(423, 60), 34);
+                stops[i].alignment = TextAnchor.MiddleLeft;
+                badges[i] = Label(strip.transform, "", new Vector2(397, 0), new Vector2(224, 58), 29);
+            }
+            frame = Rect(visit, "Almond Blossom keepsake", new Vector2(274, -19), new Vector2(378, 300));
+            Wash(frame, "Ink edge", Vector2.zero, frame.sizeDelta, Ink);
+            Wash(frame, "Gilding", Vector2.zero, new Vector2(371, 293), new Color32(212, 159, 63, 255));
+            Wash(frame, "Linen", Vector2.zero, new Vector2(359, 281), new Color32(255, 240, 199, 255));
+            VisitPreview = Rect(frame, "Almond Blossom", Vector2.zero, new Vector2(343, 269)).gameObject.AddComponent<RawImage>();
+            VisitPreview.raycastTarget = false;
+            artworkNote = Label(frame, "See the last frame\nin the Gallery to\nreveal your painting.", Vector2.zero, new Vector2(335, 240), 33);
+            VisitBackButton = SmallButton(visit, "Back", new Vector2(-330, -232), () => Show(Page.Home));
+            caption = Label(visit, "", new Vector2(140, -232), new Vector2(648, 96), 31);
+        }
+
+        void RefreshVisit(string destination)
+        {
+            bool complete = GalleryExperience.AllComplete;
+            string count = GalleryExperience.CompletedCount + " / " + story.Length;
+            VisitCountLabel.text = (complete ? "Souvenir   " : "My visit   ") + count;
+            visitTitle.text = complete ? "Your journey with Vincent" : "Your gallery visit";
+            visitSummary.text = complete ? "Every painting complete, in the order you finished them" : count + " paintings complete";
+            for (int i = 0; i < story.Length; i++)
+            {
+                string scene = complete ? GalleryExperience.CompletionOrder[i] : story[i];
+                bool done = GalleryExperience.IsComplete(scene);
+                bool nextUp = scene == destination;
+                numbers[i].text = (i + 1).ToString("00");
+                // The fourth doorway is Window in the Studio. Almond Blossom is the work it reveals.
+                string title = scene == PaintingNames.AlmondStudio && !done ? "Window in the Studio" : PaintingNames.Title(scene);
+                if (paintedFont != null && !paintedFont.HasCharacter('é')) title = title.Replace('é', 'e');
+                stops[i].text = title;
+                badges[i].gameObject.SetActive(!complete);
+                badges[i].text = done ? "Complete" : nextUp ? "Next stop" : "To explore";
+                washes[i].color = done ? new Color32(102, 156, 128, 79) : nextUp ?
+                    new Color32(239, 171, 38, 140) : new Color32(255, 242, 198, 80);
+            }
+            frame.gameObject.SetActive(complete);
+            int blooms = GalleryExperience.PaintedBlossoms;
+            caption.text = complete ? (blooms > 0 ?
+                $"Almond Blossom, 1890\nYour brush opened {blooms} " + (blooms == 1 ? "blossom" : "blossoms") :
+                "Almond Blossom, 1890\nThank you for painting with Vincent.") :
+                "Finish each activity to collect your souvenir.";
+            VisitPreview.enabled = false;
+            artworkNote.gameObject.SetActive(true);
+            if (complete && CurrentPage == Page.Visit)
+            {
+                foreach (var painting in FindObjectsByType<GalleryPainting>(FindObjectsSortMode.None))
+                    if (painting.blankUntilPainted && painting.gameObject.scene == gameObject.scene)
+                    { almond = painting; break; }
+                TryRevealSouvenir();
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (CurrentPage == Page.Visit && frame.gameObject.activeSelf && !VisitPreview.enabled)
+                TryRevealSouvenir();
+        }
+
+        void TryRevealSouvenir()
+        {
+            // Use the same texture as the player's revealed wall canvas. Never expose the
+            // underlying picture during its cream veil animation or count an early departure.
+            if (almond == null || almond.Blank || almond.canvas == null ||
+                PlayerPrefs.GetInt(PaintingNames.AlmondRevealedPref, 0) != 1) return;
+            var art = almond.canvas.sharedMaterial;
+            if (art == null) return;
+            var texture = art.HasProperty("_BaseMap") ? art.GetTexture("_BaseMap") : art.mainTexture;
+            if (texture == null || texture == Texture2D.whiteTexture) return;
+            VisitPreview.texture = texture;
+            float aspect = texture.width / (float)texture.height;
+            VisitPreview.rectTransform.sizeDelta = new Vector2(Mathf.Min(343, 269 * aspect), Mathf.Min(269, 343 / aspect));
+            artworkNote.gameObject.SetActive(false);
+            VisitPreview.enabled = true;
+        }
+
         void OpenControls()
         {
             // The wood carries only an entry point. The same full-size manual used by Menu
@@ -138,17 +260,24 @@ namespace InnerFrame.Gallery
             VG_PanelInteraction.Consume();
             CurrentPage = page;
             home.gameObject.SetActive(page == Page.Home);
+            visit.gameObject.SetActive(page == Page.Visit);
             modes.gameObject.SetActive(page == Page.Mode); guided.gameObject.SetActive(page == Page.Guided);
             Refresh();
         }
         void Refresh()
         {
             if (status == null) return;
-            status.text = !GalleryExperience.HasChosen ? "" : GalleryExperience.Selected == GalleryExperience.Mode.Free
-                ? "Current mode: Explore Freely" : "Current mode: Follow Vincent";
+            if (!GalleryExperience.HasChosen)
+                status.text = "Start with Vincent's portrait on your left.\nThe Bedroom is straight ahead.";
+            else if (GalleryExperience.Selected == GalleryExperience.Mode.Free)
+                status.text = "Explore Freely\nPoint at a painting, pull the trigger, then choose Enter.";
+            else
+                status.text = GalleryExperience.AllComplete ? "Your visit is complete. Open Souvenir above." :
+                    "Follow Vincent: look down and follow the gold trail.";
             string scene = GalleryExperience.NextStop;
-            next.text = string.IsNullOrEmpty(scene) ? "You have reached the end of the story." : "Next: " + PaintingNames.Title(scene);
-            begin.interactable = !string.IsNullOrEmpty(scene) && !SceneFader.IsFading;
+            RefreshVisit(scene);
+            next.text = string.IsNullOrEmpty(scene) ? "You have reached the end of the story." : "Next: " + (scene == PaintingNames.AlmondStudio ? "Window in the Studio" : PaintingNames.Title(scene));
+            trail.interactable = begin.interactable = !string.IsNullOrEmpty(scene) && !SceneFader.IsFading;
         }
         public void StartGuided()
         {

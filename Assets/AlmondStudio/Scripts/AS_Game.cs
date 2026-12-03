@@ -46,6 +46,7 @@ namespace InnerFrame.AlmondStudio
 
         const string Speaker = "Vincent";
         float offBranchFor, stateTime;
+        int paintedBlossoms;
         bool triggerWas, letterTaken;
         Vector3 endPaintingScale = Vector3.one;
         bool endPaintingScaleRead;
@@ -74,6 +75,7 @@ namespace InnerFrame.AlmondStudio
             foreach (var b in Branches) b.progress = 0f;
             tree?.SetProgress(Branches);
             blossoms?.ResetAll();
+            paintedBlossoms = 0;
             guides.Show(false);
             letterTaken = false;
             invitePhase = 0;
@@ -139,6 +141,7 @@ namespace InnerFrame.AlmondStudio
                     guides.Show(true);
                     break;
                 case AS_State.Done:
+                    InnerFrame.Gallery.GalleryExperience.ReportStoryComplete(gameObject.scene.name, paintedBlossoms);
                     // the bloom and the petals first; the easel and the epilogue follow (Update)
                     Hint(null);
                     guides.Show(false);
@@ -258,6 +261,8 @@ namespace InnerFrame.AlmondStudio
             guides.Beam(brushTip.position, aim.GetPoint(layout.beamLength), trigger);
             if (!trigger) return;
             int n = blossoms.Paint(aim, layout.blossomBeamDegrees, layout.blossomBeamMetres);
+            // Count only buds the visitor actually opened, excluding the automatic finale.
+            paintedBlossoms += n;
             if (n > 0) Input.Haptic(0.15f, 0.04f);
             if (blossoms.Fraction >= layout.blossomFinish)
             {

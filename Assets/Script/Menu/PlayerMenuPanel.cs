@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using InnerFrame.Tutorial;
+using InnerFrame.ArtworkCici;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -24,7 +25,7 @@ public class PlayerMenuPanel : MonoBehaviour
     Canvas canvas;
     Text moveHint, volumeLabel, muteLabel, subtitleLabel, scaleLabel, credit;
     Slider volume;
-    Button smaller, larger, recallDialogue;
+    Button smaller, larger, recallDialogue, centerArtwork;
     string backScene;
     PlayerMenuPage cancelPage;
     bool built;
@@ -161,6 +162,7 @@ public class PlayerMenuPanel : MonoBehaviour
     {
         foreach (var button in confirmations) button.interactable = !SceneFader.IsFading;
         if (recallDialogue != null) recallDialogue.interactable = !SceneFader.IsFading && VG_DialogueUI.CanRecallCurrentScene;
+        if (centerArtwork != null) centerArtwork.interactable = !SceneFader.IsFading && GalleryDetailPlacement.CanRecall;
     }
 
     void RefreshPreferences()
@@ -176,6 +178,7 @@ public class PlayerMenuPanel : MonoBehaviour
         smaller.interactable = PlayerMenuPreferences.MenuScale > .851f;
         larger.interactable = PlayerMenuPreferences.MenuScale < 1.149f;
         recallDialogue.interactable = !SceneFader.IsFading && VG_DialogueUI.CanRecallCurrentScene;
+        if (centerArtwork != null) centerArtwork.interactable = !SceneFader.IsFading && GalleryDetailPlacement.CanRecall;
     }
 
     void Build(Camera camera)
@@ -253,7 +256,17 @@ public class PlayerMenuPanel : MonoBehaviour
         ButtonAt(page, "Open controller guide", "Open controller guide", new Vector2(0, -65), new Vector2(450, 42), () => ControlsRequested?.Invoke());
         recallDialogue = ButtonAt(page, "Bring dialogue here", "Bring dialogue here", new Vector2(0, -112), new Vector2(450, 38),
             () => DialogueRecallRequested?.Invoke());
-        ButtonAt(page, "Show hidden panels", "Show hidden panels", new Vector2(0, -157), new Vector2(450, 34), () => { Hide(); VG_PanelInteraction.RestoreDismissed(); });
+        // The same Controls page opens from the left Menu button or desktop M.
+        // Split only the Gallery's bottom row, keeping caption recall independent.
+        bool gallery = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == PaintingNames.Gallery;
+        ButtonAt(page, "Show hidden panels", "Show hidden panels", new Vector2(gallery ? -116 : 0, -157),
+            new Vector2(gallery ? 218 : 450, 34), () => { Hide(); VG_PanelInteraction.RestoreDismissed(); });
+        if (gallery)
+            centerArtwork = ButtonAt(page, "Center artwork", "Center artwork", new Vector2(116, -157),
+                new Vector2(218, 34), () =>
+                {
+                    if (GalleryDetailPlacement.RecallOpen(canvas.worldCamera)) Hide();
+                });
     }
 
     void BuildAudio(RectTransform page)

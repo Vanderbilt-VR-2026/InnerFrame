@@ -37,7 +37,7 @@ output (56–65 MB each), to be reduced for Quest. The tree in the scene carries
 | Invite | His joy; he turns to the window, points at the tree (Mixamo *Pointing*), turns back and asks you to paint it. Hint "Open the window" |
 | TakeBrush | The window opens; take the brush standing in the glass on the sill |
 | Paint | Hold the trigger and sweep the beam over the branches: buds near it open (`AS_Blossoms`). Once `blossomFinish` (75%) of the buds you can see through the window are open, the rest open in a wave |
-| Done | A petal shower drifts into the studio and settles on the floor; after `endEaselDelay` he turns to his easel, *Almond Blossom* grows onto it, hint "Turn around"; when you look at it, the epilogue card (`AS_EpilogueView`). After `leaveAfterEpilogue` (20 s), or the trigger once the card has been up `leaveTriggerAfter` (3 s), you leave |
+| Done | A petal shower drifts into the studio and settles on the floor; after `endEaselDelay` he turns to his easel, *Almond Blossom* grows onto it, hint "Turn around"; when you look at it: in Follow Vincent mode, the first time, the ending film, then straight to the Gallery from its cream ([ending](../ending/README.md)); otherwise a last look, and after `leaveAfterPainting` (8 s), or the trigger after `leaveTriggerAfter` (3 s), you leave. The epilogue card was removed on 2026-12-03 |
 
 **Leaving (17 Nov).** Every way out ends the same way: the end of the story, or the player menu's **Back to Gallery**
 at any moment (`AS_Game` hooks `SceneFader.BeforeSceneChange` while the studio is open). A quick dip
@@ -86,13 +86,13 @@ until 15 Nov the window could not be opened with a controller at all. They switc
 
 | File | What it does |
 |---|---|
-| `Scripts/AS_Bootstrap.cs` | Builds the room, window, furniture, Vincent, the sky, the brush, the letter, the end painting and the epilogue at runtime; Editor keys |
+| `Scripts/AS_Bootstrap.cs` | Builds the room, window, furniture, Vincent, the sky, the brush, the letter, the end painting at runtime; Editor keys |
 | `Scripts/AS_Game.cs` | The story's states, Vincent's poses and turns, lines and hints, the ending |
 | `Scripts/AS_Layout.cs` + `AS_Layout.asset` | Every number and line: room, window, furniture, Vincent, letter, blossoms, sky, ending |
 | `Scripts/AS_LetterView.cs`, `AS_HeldLetter.cs` | The letter in his hand and the letter you read |
 | `Scripts/AS_VincentLook.cs`, `AS_FeetOnFloor.cs` | His look-at, talking motion, feet on the floor |
 | `Scripts/AS_TripoTree.cs`, `AS_Blossoms.cs` + `Shaders/AS_Blossom.shader` | The buds scattered on the Tripo tree, one mesh of painted blossoms opening under the beam, the petal shower |
-| `Scripts/AS_EpilogueView.cs` | The closing card: the painting and its history |
+| `Scripts/AS_EpilogueView.cs` | The former closing card (not shown since 2026-12-03; kept for `WorldPanelChecks`) |
 | `Scripts/AS_Window.cs`, `AS_Input.cs`, `AS_Guides.cs` | The casements; trigger and haptics (headset) or keys (Editor); the brush's beam |
 | `Shaders/AS_Painted.shader`, `AS_Sky.shader` | Flat painted shading for the room; the sky (a seamless painted picture, `Textures/Sky/AS_Sky`, repeated round a sphere) |
 | `Editor/AS_Setup.cs`, `Editor/AS_TripoTreeTools.cs` | The Build menu; finding the tree and scattering its buds |
@@ -105,8 +105,8 @@ or `seed`, and run **Tools > InnerFrame > Almond Studio > Scatter Blossoms On Se
 **Tuning** (all on `AS_Layout`, live in Play): `giveHoldAt`, `pointHoldAt`, `pointTurn`, `pointSeconds` (Vincent);
 `letterGripInset/Roll/Tip` (the letter in his hand); `blossomCluster`, `blossomSize`, `blossomBeamDegrees`,
 `blossomFinish`, `blossomShower`, `blossomStreamPerSecond`, `blossomFloorPetals`, `blossomMaxDrifting` (the
-painting and the petals); `skyTiles`, `skyTint`; `endEaselDelay`, `endPainting*`, `epilogueText` (the ending);
-`leaveAfterEpilogue`, `leaveTriggerAfter`, `leaveEye`, `leaveYaw`, `leaveDipSeconds`, `leaveHoldSeconds`,
+painting and the petals); `skyTiles`, `skyTint`; `endEaselDelay`, `endPainting*` (the ending);
+`leaveAfterPainting`, `leaveTriggerAfter`, `leaveEye`, `leaveYaw`, `leaveDipSeconds`, `leaveHoldSeconds`,
 `leaveFadeSeconds`, `leaveCream` (leaving).
 
 **Almond Blossom** is `Textures/Reference/AS_AlmondBlossom.jpg`; without it Build uses the Gallery's copy

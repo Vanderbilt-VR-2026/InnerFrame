@@ -25,7 +25,9 @@ namespace InnerFrame.CafeTerrace
             if (cafe == null || !transform.IsChildOf(cafe.World)) return;
 
             // Capture the actual departure once. The gold can time out while a slow Bedroom session is leaving.
-            guided = SceneFader.IsFading && SceneFader.Instance.DepartureScene == VG_BedroomExit.Scene;
+            // Follow Vincent mode also arrives from the Gallery sign's Begin: he leads on from here too.
+            guided = (SceneFader.IsFading && SceneFader.Instance.DepartureScene == VG_BedroomExit.Scene)
+                     || InnerFrame.Gallery.GalleryExperience.Selected == InnerFrame.Gallery.GalleryExperience.Mode.Guided;
             var order = VG_StoryOrder.Load();
             string next = order != null ? order.NextReady(gameObject.scene.name) : null;
 

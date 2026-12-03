@@ -139,6 +139,9 @@ namespace InnerFrame.AlmondStudio
                     guides.Show(true);
                     break;
                 case AS_State.Done:
+                    // The tree is painted: the story's last stop is complete (Follow Vincent mode). Only finishing
+                    // counts; leaving early from the menu still blooms the tree and reveals the painting, but does not.
+                    InnerFrame.Gallery.GalleryExperience.ReportStoryComplete(gameObject.scene.name);
                     // the bloom and the petals first; the easel and the epilogue follow (Update)
                     Hint(null);
                     guides.Show(false);

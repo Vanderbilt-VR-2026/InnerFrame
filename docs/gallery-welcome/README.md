@@ -15,9 +15,22 @@ Owner/integration: Rowling's Controls feature; Gallery layout and the shared in-
 
 ## Pending team integration
 
-The global mode choice relates to #162 (Sonya/Rowling), and the physical shared signs to #164 (Cici). Current source has completion adapters only for Bedroom and Starry Night. Café (#217/#206) and Almond have no completion adapter here. The itinerary therefore must not be described as a complete four-scene guided tour. A pending Café completion must not be inferred from reaching its door or entering the scene. Route destinations come from story-order scene IDs, so #226's changing visible Act 4 painting title is not hardcoded.
+The global mode choice relates to #162 (Sonya/Rowling), and the physical shared signs to #164 (Cici). Route destinations come from story-order scene IDs, so #226's changing visible Act 4 painting title is not hardcoded.
 
-Existing branch overlap with open PR #226: GalleryPaintingMenu.cs, SceneFader.cs, docs/gallery/README.md. Existing docs/ASSETS.md overlap with #205. This change does not edit those scene/transition files; merge coordination remains necessary for the pre-existing branch changes. Published to draft PR #198 on 21 November; not merged into main.
+All four stops now report completion, each only when its story is actually over, never by entering or leaving the scene:
+
+| Stop | Completes when | Where |
+|---|---|---|
+| The Bedroom | its exit flow's Over | `VG_BedroomExit` via `VG_ExitFlow` |
+| Café Terrace | "Finish visiting the café" (#228) | `CT_ExitTrigger` via `VG_ExitFlow` |
+| The Starry Night | `SN_State.Done` | `SN_Exit` via `VG_ExitFlow` |
+| Almond Studio | the tree is painted (`AS_State.Done`) | `AS_Game.Enter` (2026-12-03) |
+
+Almond Studio is the last stop, so it has no Follow Vincent card: its ending always returns to the Gallery, where the blank frame shows Almond Blossom (#226) and the sign reads "You have reached the end of the story." Leaving the studio early from the menu still blooms the tree and reveals the painting, but does not complete the stop.
+
+In Follow Vincent mode the Café offers Follow Vincent whether you arrived from the Bedroom or from the sign's Begin (2026-12-03; before, only a Bedroom arrival did).
+
+The sign shipped in PR #198 (merged 2 December). #226's overlap with it (GalleryPaintingMenu.cs, SceneFader.cs, docs/gallery/README.md) was resolved when #226 merged on 3 December.
 
 ## Build / inspect
 

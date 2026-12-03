@@ -98,6 +98,10 @@ namespace InnerFrame.CafeTerrace.EditorTools
                         Take(cafe, "seat-" + patron.name, eye,
                             Quaternion.LookRotation(seat + Vector3.up * .74f - eye), 55, 640, 720);
                     }
+                    var rust = actors.Single(a => a.name == "03_rust_coat_patron").transform;
+                    var lookAt = rust.localPosition + Vector3.up * .64f;
+                    var rearEye = lookAt + rust.localRotation * new Vector3(-1.15f, .36f, -1.35f);
+                    Take(cafe, "rust-rear-quarter", rearEye, Quaternion.LookRotation(lookAt-rearEye), 55, 720, 720);
                 }
                 // Exactly side-on to the shaft axis. Keep the front box and the whole horse in frame.
                 var profile=Quaternion.LookRotation(Vector3.left, Vector3.up);

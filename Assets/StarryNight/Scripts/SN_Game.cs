@@ -73,8 +73,10 @@ namespace InnerFrame.StarryNight
                 default: return null;
             }
         }
-        /// <summary>The hint's title and line once the page is there (still Dawn).</summary>
-        public const string PageTitle = "Take his page", TakeThePage = "Take the page";
+        /// <summary>The hint's title and line once the page is there (still Dawn): both ways to take it (Cici, 2026-11-17), the
+        /// grip with its finger as every hint names a button (its first time in the night); the trigger as the Stars line says it.
+        /// Three rows: the hint's plate is no wider than the box (SN_UICheck).</summary>
+        public const string PageTitle = "Take his page", TakeThePage = "Point at his page and pull the trigger,\nor reach out and squeeze the grip\nwith your middle finger.";
 
         [Header("Set by SN_Bootstrap")]
         public SN_Layout layout;
@@ -84,10 +86,30 @@ namespace InnerFrame.StarryNight
         public Transform vincent;
         [Tooltip("Vincent v2's body (look, point, talk, stand): stepped here, after the voice and the box.")]
         public SN_VincentDriver vincentDriver;
+        [Tooltip("The way on after Done (set by SN_Bootstrap); stepped here so the tests' clock drives it too.")] public SN_Exit exit;
         public SN_Voice voice;
         [Tooltip("The shared dialogue box and hint (VG_DialogueUI, the StarryNight settings); stepped here, not by itself.")]
         public VG_DialogueUI ui;
         public SN_Beam beam;
+        public SN_NotebookGuide notebook;
+        public SN_Soundscape soundscape;
+        public SN_PhysicalGuidance guidance;
+        public bool PhysicalInstructions => notebook != null && notebook.IsPresent;
+        bool physicalInstructionsShown;
+
+        /// <summary>Activity instructions live on the sketchbook. Recording/errors and optional subtitles remain separate.</summary>
+        public void SetActivityHint(string title, string line)
+        {
+            physicalInstructionsShown = PhysicalInstructions;
+            if (ui != null) ui.SetHint(title, physicalInstructionsShown ? null : line);
+            notebook?.Refresh();
+        }
+
+        public void RefreshActivityHint()
+        {
+            bool pageReady = State == SN_State.Dawn && PageShown;
+            SetActivityHint(pageReady ? PageTitle : TitleFor(State), pageReady ? TakeThePage : HintFor(State));
+        }
 
         public SN_IInput Input { get; set; }
         public Transform HeadOverride { get; set; }
@@ -102,9 +124,14 @@ namespace InnerFrame.StarryNight
         public int WindPassed => windPassed;
         public bool PageShown => pageShown;
         public bool LetterFound => letterFound;
+        /// <summary>The page is there and not yet taken, here or by another player: it is outlined and can be taken.</summary>
+        public bool PageOpen => State == SN_State.Dawn && pageShown && page != null && !page.IsHeld && !page.Following && !room.pageTaken;
+        /// <summary>The page's outline (made when it first appears).</summary>
+        public SN_PageOutline PageOutline => pageOutline;
 
-        int namedProgress, windPassed, aimHand = -1, lanternTargets;
-        BoxCollider lanternBox;
+        int namedProgress, windPassed, aimHand = -1, lanternTargets, pageTargets;
+        BoxCollider lanternBox, pageBox;
+        SN_PageOutline pageOutline;
         bool lanternDown, letterFound, pageShown, waitingForWind, morningStarArmed;
         float sketchTimer, idle, dawnDelay = -1f, dawnT = -1f, guideAlpha, swirlShown;
         float paint, paintFrom, paintTo, paintT = -1f, paintSeconds;
@@ -143,6 +170,23 @@ namespace InnerFrame.StarryNight
 
         Transform Head => HeadOverride != null ? HeadOverride : (Camera.main != null ? Camera.main.transform : null);
 
+        /// <summary>Whether a menu is open, so the scene takes no input (Step). The player menu (Assets/Script/Menu: Back to
+        /// Gallery, and the way back at Done) is this scene's only menu; a new one goes here too.</summary>
+        public static bool MenuOpen => PlayerMenu.BlocksSceneInput;
+
+        int notebookInputHands;
+        bool HandUsesFloatingPanel(int hand) => Input.TryGetAim(hand, out var ray) && VG_PanelInteraction.BlocksHand(Input.Hand(hand), ray);
+        bool HandUsesPanel(int hand) => (hand >= 0 && hand < 31 && (notebookInputHands & (1 << hand)) != 0) || HandUsesFloatingPanel(hand);
+
+        void ReadNotebookInput()
+        {
+            notebookInputHands = 0;
+            if (Input == null || notebook == null) return;
+            for (int h = 0; h < Input.HandCount && h < 31; h++)
+                if (notebook.TryHandlePageInput(h, Input, !MenuOpen && !HandUsesFloatingPanel(h)))
+                    notebookInputHands |= 1 << h;
+        }
+
         public void Begin()
         {
             Started = true;
@@ -158,29 +202,39 @@ namespace InnerFrame.StarryNight
 
         public void Step(float dt)
         {
+            Input?.Tick();
+            // Reading does not advance the story. Keep page-trigger capture/release alive even during conversation,
+            // and consume that hand before lantern, stars, wind or the final page can see the same press.
+            ReadNotebookInput();
             // Free conversation pauses the story clock and prop progression, keeping its place.
             if (voice != null && voice.ConversationPaused)
             {
+                guidance?.Step(dt);
                 if (ui != null) ui.Step(dt);
+                if (exit != null) exit.Hold();   // his walk waits too
                 if (vincentDriver != null) vincentDriver.Step(dt, Head);
                 return;
             }
             Clock += dt;
-            Input?.Tick();
             var head = Head;
             if (head == null || Input == null) return;
+            if (physicalInstructionsShown != PhysicalInstructions) RefreshActivityHint();
             Vector3 hp = head.position;
             ApplyRoom();
 
+            // No scene input while a menu is open (2026-11-12): its trigger presses the menu's buttons, and must not also
+            // turn the lantern down, wake a star or trace the wind; the lantern's call, the stars' glow and the beam don't
+            // follow the hand either. The story, the voice and the sky go on.
+            bool menu = MenuOpen;
             int down = -1;
-            for (int h = 0; h < Input.HandCount; h++) if (Input.TriggerDown(h)) { down = h; break; }
+            if (!menu) for (int h = 0; h < Input.HandCount; h++) if (!HandUsesPanel(h) && Input.TriggerDown(h)) { down = h; break; }
             if (down >= 0) aimHand = down;
 
             // the lantern (2026-11-09): the trigger turns it down when that hand holds it, points at it or touches it (or, held,
             // either hand's trigger); until then it calls (a slow pulse), and a ray or a hand on it brightens it and buzzes once
             bool calling = !lanternDown && !lantern.IsDown && !lantern.Dimming;
             int targets = 0;
-            if (calling) for (int h = 0; h < Input.HandCount && h < 31; h++) if (LanternTargeted(h)) targets |= 1 << h;
+            if (calling && !menu) for (int h = 0; h < Input.HandCount && h < 31; h++) if (!HandUsesPanel(h) && LanternTargeted(h)) targets |= 1 << h;
             for (int h = 0; h < Input.HandCount && h < 31; h++)
                 if ((targets & (1 << h)) != 0 && (lanternTargets & (1 << h)) == 0) Input.Haptic(h, layout.lanternHapticAmplitude, layout.lanternHapticSeconds);
             lanternTargets = targets;
@@ -195,14 +249,31 @@ namespace InnerFrame.StarryNight
             lantern.Step(dt);
             if (lantern.IsDown && !lanternDown) OnLanternDown();
 
+            // the page (Cici, 2026-11-17): outlined until it is taken, brighter while a ray or a hand is on it (this scene's
+            // aim, as for the lantern, or XRI's hover); the trigger of a hand on it takes it into that hand; XRI's grip takes
+            // it too (SN_Grabbable: its XRGrabInteractable)
+            bool pageOpen = PageOpen;
+            int pTargets = 0;
+            if (pageOpen && !menu) for (int h = 0; h < Input.HandCount && h < 31; h++) if (!HandUsesPanel(h) && PageTargeted(h)) pTargets |= 1 << h;
+            for (int h = 0; h < Input.HandCount && h < 31; h++)
+                if ((pTargets & (1 << h)) != 0 && (pageTargets & (1 << h)) == 0) Input.Haptic(h, layout.lanternHapticAmplitude, layout.lanternHapticSeconds);
+            pageTargets = pTargets;
+            if (down >= 0 && !triggerUsed && pageOpen && (pTargets & (1 << down)) != 0)
+            {
+                TakePage(down, head);
+                triggerUsed = true;
+                pageOpen = false;
+            }
+            if (pageOutline != null) pageOutline.Show(pageOpen, pTargets != 0 || page.IsHovered);
+
             // walking up, sitting down
             // within arriveDistance of where he stood until step 3 (vincentStand): seated on the rock, he greets you at the same place
             if (State == SN_State.Arrive && Flat(hp - layout.vincentStand) <= layout.arriveDistance) { voice.Say("L01"); Enter(SN_State.Sit); }
             if (State == SN_State.Sit && Flat(hp - layout.playerSeat) <= layout.playerSeatRadius) { voice.Say("L02"); Enter(SN_State.Lantern); }
 
             // the stars: any visible star can be woken; the named ones move the story on only in order
-            UpdateHover();
-            if (down >= 0 && !triggerUsed && Input.TryGetAim(down, out var aim)) TryWake(aim);
+            UpdateHover(menu);
+            if (down >= 0 && !triggerUsed && !(exit != null && exit.CardOpen) && Input.TryGetAim(down, out var aim)) TryWake(aim);   // the card's trigger is the card's
 
             StepPaint(dt);
             if (waitingForWind && paintT < 0f)
@@ -214,7 +285,7 @@ namespace InnerFrame.StarryNight
             }
 
             // the wind: hold the trigger and follow the path, point by point, in order
-            if (State == SN_State.Wind && windPassed < sky.PathLength) StepWind();
+            if (State == SN_State.Wind && windPassed < sky.PathLength && !menu) StepWind();
             float swirlTarget = windPassed <= 1 ? 0f : (windPassed - 1) / (float)(sky.PathLength - 1);
             swirlShown = Mathf.MoveTowards(swirlShown, swirlTarget, dt * 0.6f);
             sky.SetSwirl(swirlShown);
@@ -240,10 +311,16 @@ namespace InnerFrame.StarryNight
                 if (!pageShown && dawnT >= layout.dawnSeconds)
                 {
                     pageShown = true;
-                    if (page != null) page.gameObject.SetActive(true);
+                    if (page != null)
+                    {
+                        page.gameObject.SetActive(true);
+                        if (!room.pageTaken && !page.IsHeld && !page.Following) page.Float(PageHeldOut(head, layout));   // in view, within reach
+                        if (pageOutline == null) pageOutline = SN_PageOutline.Make(page.transform);
+                        pageOutline.Show(PageOpen, false);
+                    }
                     voice.Say("L09");
                     morningStarArmed = true;
-                    if (ui != null) ui.SetHint(PageTitle, TakeThePage);
+                    SetActivityHint(PageTitle, TakeThePage);
                 }
             }
             if (morningStarArmed && !voice.Busy)
@@ -269,11 +346,14 @@ namespace InnerFrame.StarryNight
             }
             else idle = 0f;
 
-            StepBeam(head);
+            StepBeam(head, menu);
+            guidance?.Step(dt);
+            notebook?.Refresh();
             sky.Step(dt, hp, layout.starBloomSeconds);
             if (beam != null) beam.Step(dt);
             voice.Step(dt);
             if (ui != null) ui.Step(dt);   // pages and fades (its autoStep is off: the game's clock drives it)
+            if (exit != null) exit.Step(dt);   // after Done: his question, the card, his walk
             if (vincentDriver != null) vincentDriver.Step(dt, head);   // his body follows the words and the story
         }
 
@@ -315,16 +395,60 @@ namespace InnerFrame.StarryNight
         /// lanternTouchReach of its box (measured to the box's surface).</summary>
         public bool LanternTargeted(int hand)
         {
-            if (lanternGrab == null || !Input.TryGetAim(hand, out var aim)) return false;
+            if (lanternGrab == null) return false;
             if (lanternBox == null) lanternBox = lanternGrab.GetComponent<BoxCollider>();
-            if (lanternBox == null) return false;
-            var t = lanternBox.transform;
-            Vector3 centre = t.TransformPoint(lanternBox.center);
-            Vector3 local = t.InverseTransformPoint(aim.origin) - lanternBox.center, half = lanternBox.size * 0.5f;
+            return BoxTargeted(lanternBox, hand);
+        }
+
+        /// <summary>The page, by the lantern's rule (BoxTargeted), the hand on it within pageTouchReach: held out by the
+        /// hand, the lantern's 0.2 m would count a resting hand as on it.</summary>
+        public bool PageTargeted(int hand)
+        {
+            if (page == null) return false;
+            if (pageBox == null) pageBox = page.GetComponent<BoxCollider>();
+            return BoxTargeted(pageBox, hand, layout.pageTouchReach);
+        }
+
+        /// <summary>This hand's ray within lanternAimDeg of the box's centre and within lanternAimReach of it, or the hand
+        /// within `touchReach` (default lanternTouchReach) of the box (measured to its surface).</summary>
+        bool BoxTargeted(BoxCollider box, int hand, float touchReach = -1f)
+        {
+            if (touchReach < 0f) touchReach = layout.lanternTouchReach;
+            if (box == null || !Input.TryGetAim(hand, out var aim)) return false;
+            var t = box.transform;
+            Vector3 centre = t.TransformPoint(box.center);
+            Vector3 local = t.InverseTransformPoint(aim.origin) - box.center, half = box.size * 0.5f;
             Vector3 nearest = new Vector3(Mathf.Clamp(local.x, -half.x, half.x), Mathf.Clamp(local.y, -half.y, half.y), Mathf.Clamp(local.z, -half.z, half.z));
-            if (Vector3.Distance(t.TransformPoint(lanternBox.center + nearest), aim.origin) <= layout.lanternTouchReach) return true;
+            if (Vector3.Distance(t.TransformPoint(box.center + nearest), aim.origin) <= touchReach) return true;
             Vector3 to = centre - aim.origin;
             return to.magnitude <= layout.lanternAimReach && Vector3.Angle(aim.direction, to) <= layout.lanternAimDeg;
+        }
+
+        /// <summary>The trigger took the page: into that hand (its controller), under its ray; with no hand (the Editor's mouse,
+        /// a scripted check) the head holds it, as the Editor fallback does.</summary>
+        void TakePage(int hand, Transform head)
+        {
+            var holder = Input.Hand(hand);
+            if (holder != null) page.HoldFallback(holder, layout.pageInHand, Quaternion.Euler(layout.pageInHandTilt, 0f, 0f), lockGrab: true);
+            else page.HoldFallback(head);
+        }
+
+        /// <summary>Where the page is held out when it appears (Cici, 2026-11-17): layout.pageReach from the eye, pageBelowGaze
+        /// under and pageRightOfGaze right of the gaze as it is then (its pitch clamped to pageGazeClamp), never lower than
+        /// 0.15 m over the ground; its drawing (its +y) turned to the eye, its top (+z) up.</summary>
+        public static Pose PageHeldOut(Transform head, SN_Layout l)
+        {
+            var f = head.forward;
+            float yaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+            float pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, l.pageGazeClamp.x, l.pageGazeClamp.y);
+            var dir = Quaternion.Euler(0f, yaw + l.pageRightOfGaze, 0f) * Quaternion.Euler(l.pageBelowGaze - pitch, 0f, 0f) * Vector3.forward;
+            var at = head.position + dir * l.pageReach;
+            float floor = l.OnGround(new Vector3(at.x, 0f, at.z)).y + 0.15f;
+            if (at.y < floor) at.y = floor;
+            var toEye = (head.position - at).normalized;
+            var up = Vector3.ProjectOnPlane(Vector3.up, toEye);
+            if (up.sqrMagnitude < 1e-6f) up = Vector3.ProjectOnPlane(head.up, toEye);
+            return new Pose(at, Quaternion.LookRotation(up.normalized, toEye));
         }
 
         void TryWake(Ray aim)
@@ -332,6 +456,7 @@ namespace InnerFrame.StarryNight
             var star = sky.FindStar(aim, layout.aimAssistDeg);
             if (star == null || star.IsWoken) return;
             WakeStar(star);
+            soundscape?.OnLocalStarWoken(star);
         }
 
         void WakeStar(SN_Star star)
@@ -364,10 +489,11 @@ namespace InnerFrame.StarryNight
             return null;
         }
 
-        void UpdateHover()
+        void UpdateHover(bool menu)
         {
             SN_Star hover = null;
-            if (State >= SN_State.Arrive && State <= SN_State.Wind && Input.TryGetAim(aimHand >= 0 ? aimHand : Input.HandCount - 1, out var aim))
+            int hand = aimHand >= 0 ? aimHand : Input.HandCount - 1;
+            if (!menu && !HandUsesPanel(hand) && State >= SN_State.Arrive && State <= SN_State.Wind && Input.TryGetAim(hand, out var aim))
                 hover = sky.FindStar(aim, layout.aimAssistDeg);
             foreach (var s in sky.Stars) s.Hover = s == hover ? 1f : 0f;
         }
@@ -377,7 +503,7 @@ namespace InnerFrame.StarryNight
             Vector3 next = sky.PathPoint(windPassed);
             for (int h = 0; h < Input.HandCount; h++)
             {
-                if (!Input.TriggerHeld(h) || !Input.TryGetAim(h, out var aim)) continue;
+                if (HandUsesPanel(h) || !Input.TriggerHeld(h) || !Input.TryGetAim(h, out var aim)) continue;
                 if (Vector3.Angle(aim.direction, next - aim.origin) > layout.windToleranceDeg) continue;
                 windPassed++;
                 idle = 0f;
@@ -420,12 +546,12 @@ namespace InnerFrame.StarryNight
             return namedProgress == 0 ? "L04" : namedProgress == 1 ? "L05" : "L06";
         }
 
-        void StepBeam(Transform head)
+        void StepBeam(Transform head, bool menu)
         {
             if (beam == null) return;
-            bool aiming = State == SN_State.Stars || State == SN_State.Wind;
+            bool aiming = !menu && (State == SN_State.Stars || State == SN_State.Wind || PageOpen || (exit != null && exit.CardOpen));
             int h = aimHand >= 0 ? aimHand : Input.HandCount - 1;
-            if (!aiming || !Input.TryGetAim(h, out var aim)) { beam.Hide(); return; }
+            if (!aiming || HandUsesPanel(h) || !Input.TryGetAim(h, out var aim)) { beam.Hide(); return; }
             Vector3 from = aim.origin, dir = aim.direction;
             if (Input.AimsFromHead)   // the mouse aims from the eye: start the beam a little below and to the right
             {
@@ -454,7 +580,7 @@ namespace InnerFrame.StarryNight
         {
             State = s;
             Raise(s);
-            if (ui != null) ui.SetHint(TitleFor(s), HintFor(s));
+            SetActivityHint(TitleFor(s), HintFor(s));
         }
 
         void Raise(SN_State s)

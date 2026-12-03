@@ -46,24 +46,22 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 var idle = Clip("Waiter");
                 var walk = Clip("Walking");
                 string Model(int id) => Path.GetFileNameWithoutExtension(Directory.GetFiles(Source, $"{id:D2}_*.fbx").Single());
-                void Seated(int id, string chair, string table, float phase, float turn, float away, float lateral)
+                // Offsets are measured from the chair center in Cafe layout space.
+                void Seated(int id, string chair, float offsetX, float offsetZ, float yaw,
+                    float phase, float height = 1.28f, string name = null)
                 {
-                    var at = Place(chair);
-                    var towards = (Place(table) - at).normalized;
-                    at += Vector3.Cross(Vector3.up, towards)*lateral - towards*away;
-                    Actor(crowd, Model(id), sit, at, Quaternion.LookRotation(towards).eulerAngles.y + turn,
-                        1.28f, phase, true);
+                    var pelvis = Place(chair) + new Vector3(offsetX, 0, offsetZ);
+                    Actor(crowd, Model(id), sit, pelvis, yaw, height, phase, true, null, name);
                 }
-                Seated(1, "Chair_01", "Table_01", .05f, 0, .035f, .04f);
-                Seated(2, "Chair_16", "Table_05", .42f, -90, .07f, .04f);
-                Seated(3, "Chair_20", "Table_09", .71f, 90, .07f, -.04f);
+                Seated(1, "Chair_01", -0.05674f, -0.06860f, 149.7519f, 0.05f);
+                Seated(2, "Chair_16", 0.11716f, -0.01062f, 165.5431f, 0.42f, height: 1.1648f);
+                Seated(3, "Chair_19", -0.09492f, -0.13671f, 216.5086f, 0.71f);
+                Seated(1, "Chair_04", 0.12984f, -0.13538f, 218.5154f, 0.65f, name: "RearDark");
+                Seated(2, "Chair_06", -0.00917f, -0.09672f, 175.7292f, 0.92f, name: "RearTan");
                 Actor(crowd, Model(4), walk, new Vector3(0,0,9.5f), 0, 1.25f, 0, false, idle);
                 Actor(crowd, Model(5), idle, new Vector3(1.3f,0,11), 142, 1.70f, .23f);
                 Actor(crowd, Model(6), idle, new Vector3(1.9f,0,10.8f), 285, 1.64f, .58f);
                 Actor(crowd, Model(7), idle, new Vector3(.5f,0,12.2f), 195, 1.66f, .81f);
-                // Existing seats at Table_01 (Chair_04) and Table_02 (Chair_06).
-                Actor(crowd, Model(1), sit, new Vector3(-3.83061f, .12f, 8.72208f), 37.30395f, 1.28f, .65f, true, null, "RearDark");
-                Actor(crowd, Model(2), sit, new Vector3(-2.64716f, .12f, 8.94591f), 70.06069f, 1.28f, .92f, true, null, "RearTan");
                 Actor(crowd, "Waiter", idle, new Vector3(-3.85f, .12f, 7.72f), 260, 1.70f, 0);
                 Actor(crowd, Model(1), sit, new Vector3(-.20f,1.246f-SeatHeight,19.74f), 180, 1.28f, .84f,
                     true, null, "CarriageDriver");

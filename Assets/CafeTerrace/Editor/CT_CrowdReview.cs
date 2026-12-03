@@ -89,6 +89,16 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 Take(cafe,"painter",CT_Layout.ToUnity(shot.position),Quaternion.Euler(-shot.pitch,shot.yaw,0),shot.verticalFov,900,1125);
                 var side=new Vector3(2.6f,1.85f,3.5f);
                 Take(cafe,"side",side,Quaternion.LookRotation(new Vector3(-2.5f,1,7)-side),65,1440,900);
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CT_REVIEW_GEOMETRY")))
+                {
+                    foreach (var patron in actors.Where(a => a.plantSeatedFeet && a.name != "CarriageDriver"))
+                    {
+                        var seat = patron.transform.localPosition;
+                        var eye = seat + new Vector3(1.45f, 1.02f, -.50f);
+                        Take(cafe, "seat-" + patron.name, eye,
+                            Quaternion.LookRotation(seat + Vector3.up * .74f - eye), 55, 640, 720);
+                    }
+                }
                 // Exactly side-on to the shaft axis. Keep the front box and the whole horse in frame.
                 var profile=Quaternion.LookRotation(Vector3.left, Vector3.up);
                 Take(cafe,"carriage-profile",new Vector3(3.35f,1.18f,19.60f),profile,49,1920,900);
@@ -111,7 +121,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 skin.BakeMesh(mesh);
                 var verts = mesh.vertices.Select(v=>world.InverseTransformPoint(skin.transform.position+skin.transform.rotation*v)).ToArray();
                 Vector3 Joint(HumanBodyBones b) => world.InverseTransformPoint(actor.animator.GetBoneTransform(b).position);
-                if (samples < 36 && samples % 6 == 0 && actor.plantSeatedFeet)
+                if (samples % 6 == 0 && actor.plantSeatedFeet)
                     SaveGeometry(actor.name + samples, verts, mesh.triangles);
                 var hip = Joint(HumanBodyBones.Hips);
                 float floor = actor.transform.localPosition.y;

@@ -459,7 +459,7 @@ namespace InnerFrame.AlmondStudio
 
         /// <summary>After the bloom (endEaselDelay): he turns to his easel, where Almond Blossom grows in, and says
         /// lineEasel; hint "Turn around". When you look at it (endLookDegrees) or after endEpilogueWait: in Follow Vincent
-        /// mode the first time, the ending film (VG_EndingFilm), and from its cream the Gallery; otherwise a last look
+        /// mode (or with no mode chosen) the first time, the ending film (VG_EndingFilm), and from its cream the Gallery; otherwise a last look
         /// (leaveAfterPainting, or the trigger after leaveTriggerAfter) and the usual way out. The epilogue card is gone
         /// (2026-12-03): the film tells what became of the painting.</summary>
         void Ending()
@@ -490,11 +490,13 @@ namespace InnerFrame.AlmondStudio
                     endPhase = 2; endPhaseAt = stateTime;
                     Hint(null);
                     Input?.Haptic(0.3f, 0.15f);
-                    if (InnerFrame.Gallery.GalleryExperience.Selected == InnerFrame.Gallery.GalleryExperience.Mode.Guided
+                    // Follow Vincent, or no mode chosen yet (as Vincent's exit invitations): the story's end, the film
+                    // by itself, once a session. Only Explore Freely, chosen on the sign, leaves it to the Gallery button.
+                    if (InnerFrame.Gallery.GalleryExperience.OffersGuidedExit
                         && !InnerFrame.Gallery.GalleryExperience.EndingFilmSeen)
                     {
-                        // Follow Vincent: the story's end. The studio goes to cream, the film plays, and the Gallery
-                        // comes out of the same cream in front of the blank frame (Leave, filmEnded).
+                        // The studio goes dark, the film plays, and the Gallery comes out of the cream it ends on, in
+                        // front of the blank frame (Leave, filmEnded).
                         if (ui != null) ui.Clear();
                         endPhase = 4;
                         InnerFrame.Gallery.GalleryExperience.EndingFilmSeen = true;

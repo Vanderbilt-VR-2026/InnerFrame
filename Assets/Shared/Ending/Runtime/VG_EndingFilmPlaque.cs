@@ -112,7 +112,6 @@ public class VG_EndingFilmPlaque : MonoBehaviour
     {
         if (Painting == null || Painting.Blank || VG_EndingFilm.Playing || SceneFader.IsFading || PlayerMenu.ModalOpen) return;
         VG_PanelInteraction.Consume();
-        GalleryExperience.EndingFilmSeen = true;
         VG_EndingFilm.Play(VG_EndingFilm.Cream, keepCream: false, done: null);
     }
 }

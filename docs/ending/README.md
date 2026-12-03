@@ -6,9 +6,9 @@ button. The Gallery scene is not changed.
 
 ## When it plays
 
-| | Follow Vincent (guided) | Explore Freely (free) |
+| | Follow Vincent (guided), or no mode chosen | Explore Freely (free), chosen on the sign |
 |---|---|---|
-| End of Almond Studio | **Plays by itself**, once per session, after Vincent shows you Almond Blossom on his easel | Not played. A last look at his easel (`leaveAfterPainting`, 8 s, or the trigger after 3 s), then the usual way out (the window, the cream) |
+| End of Almond Studio | **Plays by itself**, once per session, after Vincent shows you Almond Blossom on his easel. Watching it from the Gallery button first doesn't use this up | Not played. A last look at his easel (`leaveAfterPainting`, 8 s, or the trigger after 3 s), then the usual way out (the window, the cream) |
 | Gallery | "Watch Vincent's story" under Almond Blossom, to watch it again | "Watch Vincent's story" under Almond Blossom, to watch it whenever you like |
 
 The epilogue card at the end of Almond Studio is gone (2026-12-03): the film tells what became of the painting.
@@ -66,7 +66,7 @@ replace the two files under `Resources/Ending` with the same names. Keep the pic
 ## Please test (Unity 6000.3.23f1, then Quest)
 
 1. Clear PlayerPrefs. In the Gallery choose Experience Mode → Follow Vincent → Begin, and play through (or enter
-   Almond Studio from Starry Night's Follow).
+   Almond Studio from Starry Night's Follow). Pressing Play directly in AlmondStudio (no mode chosen) also plays it.
 2. Paint the tree. After "Come, look." and the painting on his easel: the room goes black, then the film with its music, the
    studio music gone.
 3. Hold the trigger: the film skips after about a second. Without skipping, it ends on the cream paper, and the black turns cream.

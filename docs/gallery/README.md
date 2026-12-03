@@ -68,6 +68,9 @@ artworks" (`CafeGallerySetup`) now hand the placing to Build Layout.
 - The menu closes on Back, when you open another painting's, when you walk 2 m from where you opened it, or when you
   turn your back on it. It is yours alone (not shared). A painting with no scene says "Coming soon"; the blank frame
   says "Not painted yet".
+- Grip remains XRI Select and the trigger Activate (and UI Press); A is unassigned and Jump is disabled (see [controls](../controls/README.md)). The trigger is read from each
+  hand's own Activate input (`GalleryPaintingPointer`). In the Editor without a headset: the centre dot or the mouse, E or a click.
+- The wall labels' "More →" and "×" work with the trigger as well as the grip. ENTER is off the labels.
 
 ### Almond Blossom's blank frame (Serena, 2026-11-17)
 
@@ -88,9 +91,6 @@ artworks" (`CafeGallerySetup`) now hand the placing to Build Layout.
   has its own). To see the blank frame again on a machine: delete those two keys (Edit > Clear All PlayerPrefs in the Editor).
 - Build Layout writes the painting into the scene as before; the blank is applied at run time (`GalleryPainting`,
   `blankUntilPainted`, set on Almond Blossom only), so outside Play the scene shows the painting.
-- Nothing is rebound: grip is still XRI Select, the trigger Activate (and UI Press), A Jump. The trigger is read from each
-  hand's own Activate input (`GalleryPaintingPointer`). In the Editor without a headset: the centre dot or the mouse, E or a click.
-- The wall labels' "More →" and "×" work with the trigger as well as the grip. ENTER is off the labels.
 
 ### The shell
 

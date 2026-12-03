@@ -165,9 +165,15 @@ namespace InnerFrame.CafeTerrace
                     facing.y = 0f;
                     if (facing.sqrMagnitude > 0.001f) finishPlate.rotation = Quaternion.LookRotation(facing);
                 }
-                FinishButton.interactable = !PlayerMenu.MenuOpen && !SceneFader.IsFading && (talker == null || !talker.IsBusy);
             }
             Flow.Step(Time.deltaTime);
+        }
+
+        // The fade coroutine can finish after Update. Reflect its final state before rendering the plate.
+        void LateUpdate()
+        {
+            if (finished || FinishButton == null) return;
+            FinishButton.interactable = !PlayerMenu.MenuOpen && !SceneFader.IsFading && (talker == null || !talker.IsBusy);
         }
 
         void OnTriggerEnter(Collider other)

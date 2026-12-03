@@ -37,6 +37,7 @@ public class SceneFader : MonoBehaviour
     public bool IsTransitioning => busy;
     public static bool IsFading => instance != null && instance.busy;
     public float Coverage => mat != null && sphereRenderer.enabled ? mat.color.a : 0f;
+    public string DepartureScene { get; private set; }
     public string LastCompletedScene { get; private set; }
     public string LastFailure { get; private set; }
     public static System.Func<string, IEnumerator> BeforeSceneChange;
@@ -183,6 +184,7 @@ public class SceneFader : MonoBehaviour
             return false;
         }
         busy = true;
+        DepartureScene = SceneManager.GetActiveScene().name;
         LastFailure = null;
         LastCompletedScene = null;
         SetTransitionImage(image);

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using InnerFrame.CafeTerrace;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -6,6 +7,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR.Interaction.Toolkit.UI;
 
 /// <summary>
 /// Play mode, the Editor without a headset, offline (each scene's NetworkSession join is stopped before it connects),
@@ -29,6 +31,12 @@ using UnityEngine.SceneManagement;
 public static class VG_BedroomExitPlayCheck
 {
     const string Active = "VG_BedroomPlay.active", Began = "VG_BedroomPlay.began", LogFile = "VG_BedroomPlay.log";
+    // Optional continuation of the two existing arrivals. Run with -ctExit Follow or -ctExit Back.
+    static string cafeAnswer;
+    static bool walked, sawWalkClip, sawCafeGold;
+    static Transform cafeRig;
+    static Vector3 rigBeforeWalk;
+    static int cafeDepartures, returnRequests, goldLoadRequests;
     const float GiveUpSeconds = 240f;
     static int step, passes, failures, frames, labelFrames, sbFrame = -1, arrivedFrame = -1, clearFrame = -1;
     static double stepSince = -1, quietAt = -1, askedAt = -1, questionEnd = -1, cardAt = -1, pickedAt = -1, goldAt = -1, fullAt = -1, clearAt = -1, doneLineAt = -1, doneLineEnd = -1;
@@ -42,13 +50,22 @@ public static class VG_BedroomExitPlayCheck
 
     static VG_BedroomExitPlayCheck()
     {
-        if (SessionState.GetBool(Active, false)) { EditorApplication.update += Tick; Application.logMessageReceived += OnLog; }
+        if (SessionState.GetBool(Active, false))
+        {
+            EditorApplication.update += Tick;
+            Application.logMessageReceived += OnLog;
+        }
     }
 
     public static void RunBatch()
     {
         var a = System.Environment.GetCommandLineArgs();
         int i = System.Array.IndexOf(a, "-vgLog");
+        int cafe = System.Array.IndexOf(a, "-ctExit");
+        string choice = cafe < 0 ? "" : a.ElementAtOrDefault(cafe + 1);
+        if (cafe >= 0 && choice != "Follow" && choice != "Back")
+            throw new System.ArgumentException("-ctExit needs Follow or Back");
+        SessionState.SetString("CT.ExitCheck.Answer", choice);
         SessionState.SetString(LogFile, i >= 0 && i + 1 < a.Length ? a[i + 1] : Path.GetFullPath("Logs/VG_bedroomexitplaycheck.log"));
         SessionState.SetBool(Active, true);
         SessionState.SetFloat(Began, (float)EditorApplication.timeSinceStartup);
@@ -104,7 +121,12 @@ public static class VG_BedroomExitPlayCheck
         double now = EditorApplication.timeSinceStartup;
         if (now - SessionState.GetFloat(Began, (float)now) > GiveUpSeconds) { Check(false, $"gave up after {GiveUpSeconds} s at step {step}"); Finish(); return; }
         if (!EditorApplication.isPlaying) return;
-        if (stepSince < 0) stepSince = now;
+        if (stepSince < 0)
+        {
+            stepSince = now;
+            cafeAnswer = SessionState.GetString("CT.ExitCheck.Answer", "");
+            if (cafeAnswer.Length > 0) SceneManager.sceneLoaded += CountCafeDeparture;
+        }
         string scene = SceneManager.GetActiveScene().name;
         if (scene != lastScene) { lastScene = scene; StopJoin(); }
         var exit = Object.FindAnyObjectByType<VG_BedroomExit>();
@@ -214,10 +236,22 @@ public static class VG_BedroomExitPlayCheck
                 {
                     cafeFromGallery = CafeStart();
                     W($"Café Terrace at Night from the Gallery: {cafeFromGallery}");
+                    if (cafeAnswer.Length > 0) { StartCafeFinish(false); step = 4; }
+                    else { fader.FadeToScene(VG_BedroomExit.Scene); step = 10; }
+                    stepSince = now;
+                }
+                else if (now - stepSince > 40.0) { Check(false, $"40 s after the Gallery's Enter: {scene}"); Finish(); }
+                break;
+            case 4:
+                if (PickCafe(false)) { step = 5; stepSince = now; }
+                break;
+            case 5:
+                if (scene == PaintingNames.Gallery && fader.LastCompletedScene == scene)
+                {
+                    Check(cafeDepartures == 1 && returnRequests == 1 && goldLoadRequests == 0 && VG_GoldLight.Active == null, "free finish loaded the Gallery exactly once without a gold walk");
                     fader.FadeToScene(VG_BedroomExit.Scene);
                     step = 10; stepSince = now;
                 }
-                else if (now - stepSince > 40.0) { Check(false, $"40 s after the Gallery's Enter: {scene}"); Finish(); }
                 break;
             case 12:   // Follow -> the gold -> Café Terrace at Night
                 if (clearAt > 0 && now - clearAt > 1.0) { step = 13; stepSince = now; }
@@ -234,9 +268,123 @@ public static class VG_BedroomExitPlayCheck
                 Check(scene == "CafeTerrace" && cafeFromGallery != null && cafeFromBedroom == cafeFromGallery, $"Café Terrace at Night starts exactly as it does from the Gallery: {cafeFromBedroom}");
                 Check(Object.FindAnyObjectByType<VG_BedroomExit>() == null && VG_GoldLight.Active == null, "nothing of The Bedroom or the gold is left");
                 Check(errors.Count == 0 && warnings.Count == 0, $"errors logged: {errors.Count}, Avatar or rig warnings: {warnings.Count}{(errors.Count + warnings.Count > 0 ? ": " + string.Join(" | ", errors.Concat(warnings).Take(5)) : "")}");
+                if (cafeAnswer.Length == 0) Finish();
+                else { StartCafeFinish(true); step = 14; stepSince = now; }
+                break;
+            case 14:
+                if (PickCafe(true)) { step = 15; stepSince = now; }
+                break;
+            case 15:
+                var street = Object.FindAnyObjectByType<CT_ExitTrigger>();
+                if (street != null && street.Lead != null && street.Lead.Walked > 2f)
+                {
+                    walked = true;
+                    if (!sawWalkClip && street.Lead.Moving)
+                        sawWalkClip = street.Lead.animator.GetCurrentAnimatorClipInfo(0).Any(info =>
+                            info.weight > 0f && info.clip != null && AssetDatabase.GetAssetPath(info.clip) ==
+                            "Assets/StarryNight/Models/Vincent/VincentV2@Walking.fbx");
+                    var displacement = Vector3.ProjectOnPlane(cafeRig.position - rigBeforeWalk, Vector3.up);
+                    if (displacement.magnitude > 0.02f)
+                    { Check(false, "Vincent's walk moved the rig"); Finish(); return; }
+                }
+                if (!sawCafeGold && VG_GoldLight.Active != null && VG_GoldLight.Active.Scene == "StarryNight")
+                {
+                    sawCafeGold = true;
+                    Check(street != null && street.Lead.State == VG_LeadState.Arrived &&
+                        street.GetComponent<BoxCollider>().bounds.Contains(street.Lead.body.position + Vector3.up * 0.2f),
+                        "gold began with Vincent inside the street-end box");
+                }
+                string destination = cafeAnswer == "Follow" ? "StarryNight" : PaintingNames.Gallery;
+                if (scene != destination || fader.LastCompletedScene != scene || VG_GoldLight.Active != null) break;
+                Check(cafeDepartures == 1 && returnRequests + goldLoadRequests == 1 && goldLoadRequests == (walked ? 1 : 0) && walked == (cafeAnswer == "Follow") && sawCafeGold == walked && sawWalkClip == walked,
+                    $"guided {cafeAnswer} loaded {scene} once; movement={walked}, walking clip={sawWalkClip}, gold={sawCafeGold}");
+                Check(errors.Count == 0 && warnings.Count == 0, "Café departure errors or rig warnings: " + string.Join(" | ", errors.Concat(warnings)));
                 Finish();
                 break;
         }
+    }
+
+    static void CountCafeDeparture(Scene scene, LoadSceneMode mode)
+    {
+        if ((step == 5 || step == 15) && mode == LoadSceneMode.Single) cafeDepartures++;
+    }
+
+    static void StartCafeFinish(bool guided)
+    {
+        var street = Object.FindAnyObjectByType<CT_ExitTrigger>();
+        if (street == null || street.FinishButton == null)
+            throw new System.InvalidOperationException("Café finish button missing");
+        Check(street.Flow.Now == VG_ExitFlow.Beat.Waiting && street.Flow.card == null,
+            "fresh Café visit starts without an exit prompt");
+        var figures = Object.FindAnyObjectByType<CT_Bootstrap>().GetComponentsInChildren<VG_Hands>();
+        Check(figures.Length == 1 && (guided ? street.Lead != null && street.Lead.animator == figures[0].GetComponent<Animator>()
+            : street.Lead == null), "one Vincent; guided walk uses his animator");
+        if (!NetworkSession.FindPlayerRig(out cafeRig, out var eyes))
+            throw new System.InvalidOperationException("No local player rig in Café");
+        var controller = eyes.GetComponentInParent<CharacterController>();
+        if (controller == null) controller = cafeRig.GetComponentInChildren<CharacterController>();
+        if (controller == null) throw new System.InvalidOperationException("No local player controller in Café");
+        var box = street.GetComponent<BoxCollider>();
+        Check(box != null && box.enabled && box.isTrigger, "the street end has an enabled trigger collider");
+        int reaches = 0;
+        void Reached(CT_ExitTrigger which) { if (which == street) reaches++; }
+        CT_ExitTrigger.Reached += Reached;
+        try
+        {
+            street.SendMessage("OnTriggerEnter", controller);
+            street.SendMessage("OnTriggerEnter", controller);
+        }
+        finally { CT_ExitTrigger.Reached -= Reached; }
+        Check(reaches == 1 && street.Flow.Now == VG_ExitFlow.Beat.Waiting && !SceneFader.IsFading,
+            "replaying the street-end callback raised one arrival event and left the easel choice available");
+        Check(street.FinishButton.interactable && street.FinishButton.targetGraphic.raycastTarget, "finish plate accepts a UI ray");
+        cafeDepartures = returnRequests = goldLoadRequests = 0;
+        var goBack = street.Flow.GoBack;
+        var load = street.Flow.Load;
+        street.Flow.GoBack = () => { returnRequests++; goBack(); };
+        street.Flow.Load = name => { goldLoadRequests++; return load(name); };
+        var eye = Camera.main.transform;
+        // Approach from the visitor's side, at controller height and within the Café rig's 2 m reach.
+        Vector3 towardsVisitor = Vector3.ProjectOnPlane(eye.position - street.FinishButton.transform.position, Vector3.up).normalized;
+        Click(street.FinishButton.gameObject, street.FinishButton.transform.position + towardsVisitor * 1.2f);
+        Check(!street.FinishButton.gameObject.activeSelf, "first pointer click finished the visit");
+        street.FinishButton.onClick.Invoke();   // stale second activation in the same frame
+    }
+
+    static bool PickCafe(bool guided)
+    {
+        var street = Object.FindAnyObjectByType<CT_ExitTrigger>();
+        if (street == null || !street.Flow.CardOpen) return false;
+        var card = street.Flow.card;
+        int answer = guided && cafeAnswer == "Back" ? 1 : 0;
+        Check(Object.FindObjectsByType<VG_ChoiceCard>(FindObjectsSortMode.None).Length == 1 &&
+            card.Buttons.Length == (guided ? 2 : 1) && card.Buttons.Last().name == VG_ExitFlow.Back,
+            "repeated finish produced one card with the expected Gallery return");
+        var button = card.Buttons[answer].GetComponent<UnityEngine.UI.Button>();
+        Check(button.GetComponent<UnityEngine.UI.Image>().raycastTarget, "choice is a raycast target");
+        if (guided) rigBeforeWalk = cafeRig.position;
+        Click(button.gameObject, Camera.main.transform.position);
+        Check(street.Flow.Now == (guided && answer == 0 ? VG_ExitFlow.Beat.Walking : VG_ExitFlow.Beat.Leaving),
+            "first pointer click consumed the visible answer");
+        button.onClick.Invoke();   // replay after the first click has consumed this card
+        return true;
+    }
+
+    static void Click(GameObject target, Vector3 origin)
+    {
+        Canvas.ForceUpdateCanvases();
+        var rect = (RectTransform)target.transform;
+        var at = rect.TransformPoint(rect.rect.center);
+        var data = new TrackedDeviceEventData(EventSystem.current)
+        {
+            rayPoints = new List<Vector3> { origin, origin + (at - origin).normalized * 2f },
+            layerMask = ~0
+        };
+        var hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(data, hits);
+        var hit = hits.FirstOrDefault(result => result.module is TrackedDeviceGraphicRaycaster).gameObject;
+        Check(hit == target, $"XR graphic ray hits {target.name} (got {hit})");
+        if (hit != null) ExecuteEvents.ExecuteHierarchy(hit, data, ExecuteEvents.pointerClickHandler);
     }
 
     /// <summary>A Fusion runner in Single mode (no server) taking over the open room, as NetworkSession's Shared one does.</summary>
@@ -270,6 +418,7 @@ public static class VG_BedroomExitPlayCheck
     {
         EditorApplication.update -= Tick;
         Application.logMessageReceived -= OnLog;
+        SceneManager.sceneLoaded -= CountCafeDeparture;
         SessionState.SetBool(Active, false);
         lines.Add($"RESULT: {passes} passed, {failures} failed");
         string path = SessionState.GetString(LogFile, Path.GetFullPath("Logs/VG_bedroomexitplaycheck.log"));

@@ -65,6 +65,17 @@ namespace InnerFrame.CafeTerrace
 
             var flame = Spawn(flamePrefab, "CT_Flame");
             if (flame != null) flame.transform.localPosition = CT_Layout.ToUnity(layout.flame);
+            var crowd = Resources.Load<GameObject>("CT_CafeCrowd");
+            if (crowd != null)
+            {
+                Spawn(crowd, "CT_CafeCrowd");
+                var markers = World.Find("CT_Placeholders");
+                if (markers != null)
+                    foreach (var marker in markers.GetComponentsInChildren<MeshRenderer>())
+                        if (marker.name.StartsWith("PH_Customer_") || marker.name.StartsWith("PH_Pedestrian_") ||
+                            marker.name == "PH_Waiter" || marker.name == "PH_CarriageAndHorse")
+                            marker.gameObject.SetActive(false);
+            }
             return World;
         }
 

@@ -7,9 +7,10 @@ using UnityEngine.Video;
 
 /// <summary>
 /// The ending film: Vincent's story told through the four paintings (59.5 s, docs/ending/README.md).
-/// The room fades to a primed canvas's cream; the film plays on a screen that stays where it appeared, 2.4 m in
-/// front of the eyes (it does not follow the head); then the screen fades and the cream either stays (Almond Studio:
-/// the Gallery comes out of the same cream) or fades back to the room (the Gallery's "Watch Vincent's story").
+/// The room fades to black, as in a cinema; the film plays on a large screen that stays where it appeared, 3 m in
+/// front of the eyes (3.8 m wide, about 65 degrees; it does not follow the head). Then the screen fades and the black
+/// either turns into a primed canvas's cream that stays (Almond Studio: the Gallery comes out of the same cream) or
+/// fades back to the room (the Gallery's "Watch Vincent's story").
 /// Hold the trigger (or Space) to skip; the hint appears after a few seconds. One film at a time, per headset,
 /// nothing goes over the network. The picture has no sound track: its music plays from an AudioSource kept in
 /// step with the picture, as in the Entrance's Van Gogh interlude.
@@ -18,8 +19,9 @@ using UnityEngine.Video;
 public class VG_EndingFilm : MonoBehaviour
 {
     public const string ClipPath = "Ending/InnerFrameEnding", MusicPath = "Ending/InnerFrameEndingMusic";
-    public const float Distance = 2.4f, Width = 2.56f, BackdropRadius = 3.2f;
-    public const float CreamIn = 1.2f, ScreenIn = 0.6f, ScreenOut = 0.8f, CreamOut = 1.0f, SkipHold = 1.2f, HintAfter = 3f;
+    public const float Distance = 3f, Width = 3.8f, BackdropRadius = 6f;
+    public const float DarkIn = 1.2f, ScreenIn = 0.6f, ScreenOut = 1.0f, ToCream = 1.2f, DarkOut = 1.0f, SkipHold = 1.2f, HintAfter = 3f;
+    static readonly Color Surround = new Color(0f, 0f, 0f, 1f);   // what is round the screen while it plays
     const int BackdropQueue = 4500, ScreenQueue = 4501, HintQueue = 4502;
     /// <summary>A primed canvas's white: Almond Studio's leaving cream and the Gallery's blank canvas (AS_Layout.leaveCream).</summary>
     public static readonly Color Cream = new Color(0.96f, 0.94f, 0.89f);
@@ -60,7 +62,7 @@ public class VG_EndingFilm : MonoBehaviour
     public static void StopCurrent() { if (current != null) current.Finish(); }
 
     /// <summary>For the checks: where the film is.</summary>
-    public enum Stage { Cream, Picture, Out, Over }
+    public enum Stage { Dark, Picture, Out, Over }
     public Stage Now { get; private set; }
     public bool Skipped { get; private set; }
 
@@ -78,12 +80,12 @@ public class VG_EndingFilm : MonoBehaviour
 
     IEnumerator Run(VideoClip clip)
     {
-        Now = Stage.Cream;
+        Now = Stage.Dark;
         BuildBackdrop();
         BuildScreen();
         BuildHint();
 
-        // the room fades to cream while the picture gets ready
+        // the room fades to black while the picture gets ready
         player = gameObject.AddComponent<VideoPlayer>();
         player.playOnAwake = false;
         player.isLooping = false;
@@ -103,8 +105,8 @@ public class VG_EndingFilm : MonoBehaviour
         music.spatialBlend = 0f;
         music.clip = song;
 
-        for (float t = 0f; t < CreamIn; t += Time.unscaledDeltaTime) { SetBackdrop(Mathf.SmoothStep(0f, 1f, t / CreamIn)); yield return null; }
-        SetBackdrop(1f);
+        for (float t = 0f; t < DarkIn; t += Time.unscaledDeltaTime) { SetBackdrop(Surround, Mathf.SmoothStep(0f, 1f, t / DarkIn)); yield return null; }
+        SetBackdrop(Surround, 1f);
         for (float wait = 0f; !player.isPrepared && wait < 8f; wait += Time.unscaledDeltaTime) yield return null;
         if (!player.isPrepared) { Debug.LogError("[Ending] The film could not prepare."); yield return Out(); yield break; }
 
@@ -126,7 +128,8 @@ public class VG_EndingFilm : MonoBehaviour
         yield return Out();
     }
 
-    /// <summary>The screen fades (and the music, if it was cut short); the cream stays or goes.</summary>
+    /// <summary>The screen fades (and the music, if it was cut short). keepCream: the black turns into the cream as the
+    /// film's last frame (the cream paper) goes, and stays; otherwise the black fades back to the room.</summary>
     IEnumerator Out()
     {
         Now = Stage.Out;
@@ -136,13 +139,16 @@ public class VG_EndingFilm : MonoBehaviour
         {
             float k = 1f - t / ScreenOut;
             SetScreen(k);
+            if (keepCream) SetBackdrop(Color.Lerp(Surround, cream, Mathf.SmoothStep(0f, 1f, t / ScreenOut)), 1f);
             if (music != null && (Skipped || !music.isPlaying)) music.volume = startVolume * k;
             yield return null;
         }
         SetScreen(0f);
         if (player != null) player.Stop();
-        if (!keepCream)
-            for (float t = 0f; t < CreamOut; t += Time.unscaledDeltaTime) { SetBackdrop(1f - Mathf.SmoothStep(0f, 1f, t / CreamOut)); yield return null; }
+        if (keepCream)
+            for (float t = 0f; t < ToCream; t += Time.unscaledDeltaTime) { SetBackdrop(cream, 1f); yield return null; }   // a moment of cream
+        else
+            for (float t = 0f; t < DarkOut; t += Time.unscaledDeltaTime) { SetBackdrop(Surround, 1f - Mathf.SmoothStep(0f, 1f, t / DarkOut)); yield return null; }
         Finish();
     }
 
@@ -229,12 +235,12 @@ public class VG_EndingFilm : MonoBehaviour
 
     void BuildBackdrop()
     {
-        backdropMaterial = Overlay("Ending film cream", BackdropQueue);
-        backdrop = Primitive(PrimitiveType.Sphere, "Ending film cream", backdropMaterial);
+        backdropMaterial = Overlay("Ending film surround", BackdropQueue);
+        backdrop = Primitive(PrimitiveType.Sphere, "Ending film surround", backdropMaterial);
         backdrop.SetParent(transform, false);
         backdrop.localScale = Vector3.one * BackdropRadius * 2f;   // UI/Default draws both faces: seen from inside
         backdrop.position = eye.position;
-        SetBackdrop(0f);
+        SetBackdrop(Surround, 0f);
     }
 
     void BuildScreen()
@@ -258,19 +264,19 @@ public class VG_EndingFilm : MonoBehaviour
         var canvas = rect.gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.sortingOrder = 32000;
-        rect.SetPositionAndRotation(screen.position - Vector3.up * (Width * 9f / 32f + 0.12f), screen.rotation);
+        rect.SetPositionAndRotation(screen.position - Vector3.up * (Width * 9f / 32f + 0.16f), screen.rotation);
         rect.localScale = Vector3.one / VG_UI.UnitsPerMetre;
-        rect.sizeDelta = new Vector2(1.2f, 0.08f) * VG_UI.UnitsPerMetre;
+        rect.sizeDelta = new Vector2(1.6f, 0.1f) * VG_UI.UnitsPerMetre;
         hintMaterial = VG_UI.NewOverlayMaterial("Ending film hint");
         hintMaterial.renderQueue = HintQueue;
-        hint = VG_UI.Label("Hint", rect, MenuLook.Font, 0.022f, new Color(0.33f, 0.24f, 0.16f, 1f),
+        hint = VG_UI.Label("Hint", rect, MenuLook.Font, 0.03f, new Color(0.93f, 0.9f, 0.82f, 1f),
             new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, hintMaterial);
         hint.text = "Hold the trigger to skip";
         VG_UI.Fit(hint, Vector2.zero);
         SetHint(0f);
     }
 
-    void SetBackdrop(float a) { if (backdropMaterial != null) backdropMaterial.color = new Color(cream.r, cream.g, cream.b, a); }
+    void SetBackdrop(Color c, float a) { if (backdropMaterial != null) backdropMaterial.color = new Color(c.r, c.g, c.b, a); }
     void SetScreen(float a) { if (screenMaterial != null) screenMaterial.color = new Color(1f, 1f, 1f, Mathf.Clamp01(a)); }
     void SetHint(float target)
     {

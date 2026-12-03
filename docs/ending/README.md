@@ -26,8 +26,10 @@ to the Gallery (`AS_Game.Leave`, `filmEnded`). Back to Gallery from the menu dur
 
 ## How it is shown (`Assets/Shared/Ending/Runtime/VG_EndingFilm.cs`)
 
-- The room fades to cream (a sphere around the eyes, 3.2 m, following your position). The screen (2.56 × 1.44 m)
-  appears 2.4 m in front of where you were looking and **stays there** (it does not follow the head).
+- The room fades to **black**, as in a cinema (a sphere round the eyes, following your position). The screen
+  (3.8 × 2.14 m, about 65° wide) appears 3 m in front of where you were looking and **stays there** (it does not
+  follow the head). At the end of Almond Studio the black turns into a canvas's cream as the film's last frame (the
+  cream paper) fades, and the Gallery comes out of that cream; from the Gallery button the black fades back to the room.
 - **Hold the trigger (either hand) or Space for 1.2 s to skip.** "Hold the trigger to skip" fades in under the
   screen after 3 s. A trigger already held when the film starts does not count until it has been released.
 - The picture has no sound. Its music (`InnerFrameEndingMusic.ogg`) plays from an AudioSource kept within 0.1 s of
@@ -50,7 +52,7 @@ while the film plays. Point and pull the trigger (XRI UI, the controller's own 2
 
 | File | What |
 |---|---|
-| `Assets/Shared/Ending/Resources/Ending/InnerFrameEnding.mp4` | The picture, 1920×1080, 30 fps, H.264 High 4.1, no audio, 26 MB (LFS) |
+| `Assets/Shared/Ending/Resources/Ending/InnerFrameEnding.mp4` | The picture, 1920×1080, 30 fps, H.264 High 4.1, BT.709 tagged, no audio, 26 MB (LFS) |
 | `Assets/Shared/Ending/Resources/Ending/InnerFrameEndingMusic.ogg` | Its music, 59.5 s, Vorbis (LFS). Credit: "Adrift Among Infinite Stars" by Scott Buckley, CC BY 4.0 |
 | `Assets/Shared/Ending/Runtime/VG_EndingFilm.cs` | The player |
 | `Assets/Shared/Ending/Runtime/VG_EndingFilmPlaque.cs` | The Gallery button |
@@ -65,9 +67,9 @@ replace the two files under `Resources/Ending` with the same names. Keep the pic
 
 1. Clear PlayerPrefs. In the Gallery choose Experience Mode → Follow Vincent → Begin, and play through (or enter
    Almond Studio from Starry Night's Follow).
-2. Paint the tree. After "Come, look." and the painting on his easel: the cream, then the film with its music, the
+2. Paint the tree. After "Come, look." and the painting on his easel: the room goes black, then the film with its music, the
    studio music gone.
-3. Hold the trigger: the film skips after about a second. Without skipping, it ends on the cream paper.
+3. Hold the trigger: the film skips after about a second. Without skipping, it ends on the cream paper, and the black turns cream.
 4. Either way, the Gallery comes out of the cream in front of the blank frame and Almond Blossom comes through.
    No window look in between, and no epilogue card.
 5. Above Almond Blossom's wall label, "Watch Vincent's story": the film plays in front of you, then the Gallery comes back and its

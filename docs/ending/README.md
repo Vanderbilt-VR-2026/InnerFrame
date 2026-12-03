@@ -1,0 +1,77 @@
+# The ending film
+
+A 59.5-second film of Vincent's life told through the four paintings, ending on Almond Blossom and "There is nothing
+more truly artistic than to love people." Owner: Serena. It touches the Gallery (Cici) only through a runtime-spawned
+button. The Gallery scene is not changed.
+
+## When it plays
+
+| | Follow Vincent (guided) | Explore Freely (free) |
+|---|---|---|
+| End of Almond Studio | **Plays by itself**, once per session, after Vincent shows you Almond Blossom on his easel | Not played. A last look at his easel (`leaveAfterPainting`, 8 s, or the trigger after 3 s), then the usual way out (the window, the cream) |
+| Gallery | "Watch Vincent's story" under Almond Blossom, to watch it again | "Watch Vincent's story" under Almond Blossom, to watch it whenever you like |
+
+The epilogue card at the end of Almond Studio is gone (2026-12-03): the film tells what became of the painting.
+`AS_EpilogueView` stays in the code only because `WorldPanelChecks` still builds one.
+
+### Follow Vincent, the last minutes
+
+Paint the tree → it blooms → Vincent turns to his easel, Almond Blossom grows in ("Come, look.") → you look at it →
+the studio fades to a canvas's cream → **the film** → its screen fades, the cream stays → the Gallery comes out of
+the same cream in front of the blank frame → Almond Blossom comes through on it (#226) → the sign reads "You have
+reached the end of the story."
+
+From the film's cream there is no last look at the window: the cream is already up, so the studio goes straight
+to the Gallery (`AS_Game.Leave`, `filmEnded`). Back to Gallery from the menu during the film does the same.
+
+## How it is shown (`Assets/Shared/Ending/Runtime/VG_EndingFilm.cs`)
+
+- The room fades to cream (a sphere around the eyes, 3.2 m, following your position). The screen (2.56 × 1.44 m)
+  appears 2.4 m in front of where you were looking and **stays there** (it does not follow the head).
+- **Hold the trigger (either hand) or Space for 1.2 s to skip.** "Hold the trigger to skip" fades in under the
+  screen after 3 s. A trigger already held when the film starts does not count until it has been released.
+- The picture has no sound. Its music (`InnerFrameEndingMusic.ogg`) plays from an AudioSource kept within 0.1 s of
+  the picture, as the Entrance does with its handwriting. The scene's music (`EntranceAudioDirector`) goes quiet
+  under it and comes back after.
+- Draw order 4500–4502: above every world panel (4000), so captions and wall labels don't show through, and below
+  SceneFader (5000), so a scene change still covers it. While it plays, Almond Studio's own trigger is blocked.
+- One film at a time, on each headset. Nothing is networked.
+
+## The Gallery button (`VG_EndingFilmPlaque.cs`)
+
+Made when the Gallery loads, like the welcome sign: a dark plate reading "Watch Vincent's story", 4 cm above
+Almond Blossom's wall label (`Cici Artwork Cards/<painting> Introduction`), centred on it and in its plane, found
+from the label's own corners. There is no room under the frame (its bottom edge is 1.13 m, the wainscot rail 1.03 m)
+or under the label (1.2 × 0.85 m round 1.45 m). Without a label it goes under the frame and logs a warning.
+It is shown only once the painting is there (`GalleryPainting.Blank` is false, so not during the reveal), and not
+while the film plays. Point and pull the trigger (XRI UI, the controller's own 2 m ray: walk up to it).
+
+## Files
+
+| File | What |
+|---|---|
+| `Assets/Shared/Ending/Resources/Ending/InnerFrameEnding.mp4` | The picture, 1920×1080, 30 fps, H.264 High 4.1, no audio, 26 MB (LFS) |
+| `Assets/Shared/Ending/Resources/Ending/InnerFrameEndingMusic.ogg` | Its music, 59.5 s, Vorbis (LFS). Credit: "Adrift Among Infinite Stars" by Scott Buckley, CC BY 4.0 |
+| `Assets/Shared/Ending/Runtime/VG_EndingFilm.cs` | The player |
+| `Assets/Shared/Ending/Runtime/VG_EndingFilmPlaque.cs` | The Gallery button |
+| `Assets/AlmondStudio/Scripts/AS_Game.cs` | Plays it in Follow Vincent mode, leaves from its cream |
+| `Assets/GalleryWelcome/Runtime/GalleryExperience.cs` | `EndingFilmSeen` (this session) |
+| `Assets/Entrance/Runtime/EntranceAudioDirector.cs` | The scene music goes quiet under the film |
+
+To change the film itself: re-render it (the script and render code are kept with the team's project notes), then
+replace the two files under `Resources/Ending` with the same names. Keep the picture without a sound track.
+
+## Please test (Unity 6000.3.23f1, then Quest)
+
+1. Clear PlayerPrefs. In the Gallery choose Experience Mode → Follow Vincent → Begin, and play through (or enter
+   Almond Studio from Starry Night's Follow).
+2. Paint the tree. After "Come, look." and the painting on his easel: the cream, then the film with its music, the
+   studio music gone.
+3. Hold the trigger: the film skips after about a second. Without skipping, it ends on the cream paper.
+4. Either way, the Gallery comes out of the cream in front of the blank frame and Almond Blossom comes through.
+   No window look in between, and no epilogue card.
+5. Above Almond Blossom's wall label, "Watch Vincent's story": the film plays in front of you, then the Gallery comes back and its
+   music returns.
+6. Explore Freely: Almond Studio ends with the last look and the window, and no film.
+7. On Quest: the picture is sharp and plays smoothly, the music stays in step to the end, and the screen sits at a
+   comfortable distance.

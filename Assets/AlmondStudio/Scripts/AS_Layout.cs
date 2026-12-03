@@ -296,21 +296,16 @@ namespace InnerFrame.AlmondStudio
         [Tooltip("Leans back against the easel, degrees.")] public float endPaintingTilt = 8f;
         public float endPaintingSeconds = 2f;
 
-        [Header("The ending: he turns to his easel, Almond Blossom appears, then the epilogue")]
+        [Header("The ending: he turns to his easel, Almond Blossom appears, then the film (Follow Vincent) or a last look")]
         [Tooltip("Seconds of bloom and petals before he turns to his easel.")] public float endEaselDelay = 7f;
         [Tooltip("Said as he turns to the easel.")] public string lineEasel = "Come, look.";
         [Tooltip("The hint then.")] public string hintTurn = "Turn around";
-        [Tooltip("The epilogue comes when you look at the painting (within this angle, degrees)...")] public float endLookDegrees = 30f;
+        [Tooltip("What comes next starts when you look at the painting (within this angle, degrees)...")] public float endLookDegrees = 30f;
         [Tooltip("...or after this many seconds anyway.")] public float endEpilogueWait = 15f;
-        public string epilogueTitle = "Almond Blossom, Saint-R\u00e9my, February 1890";
-        [Tooltip("Facts from the Van Gogh Museum's page on Almond Blossom (checked 12 Nov 2026).")]
-        [TextArea(3, 8)] public string epilogueText =
-            "Vincent painted these branches of white almond blossom against a blue sky as a gift for his newborn nephew. He meant it to hang in Theo and Jo's bedroom; they gave it a place of honour above the piano in their Paris home.\n\nThe boy, Vincent Willem van Gogh, grew up to found the Van Gogh Museum in Amsterdam, where Almond Blossom hangs today.";
-        public string epilogueCredit = "Vincent van Gogh, Almond Blossom, 1890. Van Gogh Museum, Amsterdam (Vincent van Gogh Foundation)";
 
         [Header("Leaving (2026-11-17): every way out ends on the window in full bloom, fading to a canvas's cream")]
-        [Tooltip("After the epilogue card appears, you leave by yourself after this many seconds...")] public float leaveAfterEpilogue = 20f;
-        [Tooltip("...or with the trigger, once the card has been up this long.")] public float leaveTriggerAfter = 3f;
+        [Tooltip("Without the film (Explore Freely, or it has been seen): after the last look at his easel begins, you leave by yourself after this many seconds...")] public float leaveAfterPainting = 8f;
+        [Tooltip("...or with the trigger, once the last look has lasted this long.")] public float leaveTriggerAfter = 3f;
         [Tooltip("The last look: your eyes over this spot (x, z; paintEye's, where the whole tree fits the window), facing leaveYaw.")]
         public Vector3 leaveEye = new Vector3(0f, 0f, 3f);
         public float leaveYaw = 0f;

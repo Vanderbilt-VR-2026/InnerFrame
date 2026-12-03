@@ -6,6 +6,9 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
@@ -18,6 +21,7 @@ public class CardCheckOffline : MonoBehaviour {
  const string Active="GalleryCardPlayCheck.Active",Phase="GalleryCardPlayCheck.Phase";
  static double next,started;static int step,index,mouseInputFrame=-2;static bool isolationChecked;static readonly string[] keys=GalleryCardInstaller.Keys;
  static UnityEngine.InputSystem.InputSettings originalInputSettings;
+ static Mouse testMouse;
  static GalleryCardPlayCheck(){if(SessionState.GetBool(Active,false))Hook();}
  static void Hook(){
  // A batch Editor has no focused Game view. Keep its simulated device events in
@@ -28,7 +32,9 @@ public class CardCheckOffline : MonoBehaviour {
  testInputSettings.editorInputBehaviorInPlayMode=UnityEngine.InputSystem.InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
  UnityEngine.InputSystem.InputSystem.settings=testInputSettings;
  if(UnityEngine.InputSystem.Keyboard.current==null)UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
- if(UnityEngine.InputSystem.Mouse.current==null)UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Mouse>();
+ // A native mouse can reset to the desktop cursor between synthetic press and release.
+ testMouse = InputSystem.AddDevice<Mouse>();
+ testMouse.MakeCurrent();
  Application.runInBackground=true;
  started=EditorApplication.timeSinceStartup;next=started+5;EditorApplication.update+=Tick;SceneManager.sceneLoaded+=(s,m)=>new GameObject("Offline card check").AddComponent<CardCheckOffline>();}
  public static void InstallAndTest(){GalleryCardInstaller.Install();Begin();}
@@ -54,10 +60,12 @@ public class CardCheckOffline : MonoBehaviour {
  if(index==keys.Length){index=0;step=0;SessionState.SetString(Phase,"buttons");return;}
  if(step==0){GalleryCardLivePreview.Queue(keys[index]);step++;return;}
  var c=Card(keys[index]);
- if(step==1||step==5){MouseDown(Button(c,"More"));step++;return;}
- if(step==2||step==6){MouseUp();Require(c.IsOpen,keys[index]+" simulated desktop mouse More opens");Require(Cursor.lockState==CursorLockMode.None,"detail keeps mouse free");if(step==2)Capture(keys[index]+" Mouse Detail");if(step==6){c.CloseDetails();index++;step=0;}else step++;return;}
+ if(step==1||step==6){MouseDown(Button(c,"More"));step++;return;}
+ if(step==2||step==7){MouseUp();Require(c.IsOpen,keys[index]+" simulated desktop mouse More opens");Require(Cursor.lockState==CursorLockMode.None,"detail keeps mouse free");if(step==2)Capture(keys[index]+" Mouse Detail");if(step==7){c.CloseDetails();index++;step=0;}else step++;return;}
  if(step==3){CheckReadingBounds(c);Capture(keys[index]+" Mouse Detail");MouseDown(Button(c,"×"));step++;return;}
- MouseUp();Require(!c.IsOpen,keys[index]+" simulated desktop mouse X closes");step++;return;
+ // The world-space UI dispatches X on release, during the following player update.
+ if(step==4){MouseUp();step++;return;}
+ Require(!c.IsOpen,keys[index]+" simulated desktop mouse X closes");step++;return;
  }
  if(phase=="mouseEntrance"){
  if(index==keys.Length){index=0;step=0;SessionState.SetString(Phase,"pedestal");return;}
@@ -170,11 +178,17 @@ public class CardCheckOffline : MonoBehaviour {
  Log("Pointer input: keyboard="+(UnityEngine.InputSystem.Keyboard.current!=null)+", mouse="+(UnityEngine.InputSystem.Mouse.current!=null)+", cursor="+Cursor.lockState+", rig="+Object.FindAnyObjectByType<DesktopTestRig>().enabled);
 
  var box=button.GetComponent<BoxCollider>();mousePoint=Camera.main.WorldToScreenPoint(box.transform.TransformPoint(box.center));
+ if(step==3 && EventSystem.current){
+     var hits=new System.Collections.Generic.List<RaycastResult>();
+     EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current){position=mousePoint},hits);
+     Log("Desktop UI: module="+EventSystem.current.currentInputModule+", target="+hits.FirstOrDefault().gameObject+", expected="+button.name);
+ }
  Require(mousePoint.x>0&&mousePoint.y>0&&mousePoint.x<Screen.width&&mousePoint.y<Screen.height,"mouse button is on screen");
  bool reaches=Physics.Raycast(Camera.main.ScreenPointToRay(mousePoint),out var firstHit,3f,~0,QueryTriggerInteraction.Ignore);
  Require(reaches&&firstHit.collider==box,"simulated mouse ray reaches "+button.GetComponentInChildren<TMPro.TMP_Text>().text+" (first hit "+(reaches?firstHit.collider.name:"none")+")");
  LogPointer("before down",mousePoint);
- UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Mouse.current,new UnityEngine.InputSystem.LowLevel.MouseState{position=mousePoint}.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+ testMouse.MakeCurrent();
+ InputSystem.QueueStateEvent(testMouse,new MouseState {position=mousePoint}.WithButton(MouseButton.Left));
  // Batch Editor input updates do not reliably align with the player Update loop.
  // Dispatch through the real desktop consumer explicitly; this is simulated input,
  // not a claim that an operating-system mouse or a headset controller was used.
@@ -189,7 +203,11 @@ public class CardCheckOffline : MonoBehaviour {
  LogPointer("before up",mousePoint);
  var ray=Camera.main.ScreenPointToRay(mousePoint);
  Log("Pointer release: hit="+(Physics.Raycast(ray,out var hit,3f,~0,QueryTriggerInteraction.Ignore)?hit.collider.name:"none")+", mouse="+UnityEngine.InputSystem.Mouse.current.position.ReadValue()+", target="+mousePoint+", cursor="+Cursor.lockState);
- UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Mouse.current,new UnityEngine.InputSystem.LowLevel.MouseState{position=mousePoint});UnityEngine.InputSystem.InputSystem.Update();mouseInputFrame=Time.frameCount;}
+ testMouse.MakeCurrent();
+ InputSystem.QueueStateEvent(testMouse,new MouseState {position=mousePoint});
+ InputSystem.Update();
+ mouseInputFrame=Time.frameCount;
+ }
  static void LogPointer(string label,Vector2 point){
  var mouse=UnityEngine.InputSystem.Mouse.current;
  var camera=Camera.main;var rig=Object.FindAnyObjectByType<DesktopTestRig>();
@@ -233,6 +251,8 @@ public class CardCheckOffline : MonoBehaviour {
  static void Capture(string name){var cam=Camera.main;var old=cam.targetTexture;var rt=new RenderTexture(1400,1000,24);cam.targetTexture=rt;cam.Render();var prior=RenderTexture.active;RenderTexture.active=rt;var tex=new Texture2D(1400,1000,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,1400,1000),0,0);tex.Apply();File.WriteAllBytes("Logs/GalleryCards/"+name+".png",tex.EncodeToPNG());cam.targetTexture=old;RenderTexture.active=prior;Object.DestroyImmediate(tex);Object.DestroyImmediate(rt);}
  static void Finish(int code){
  SessionState.SetBool(Active,false);EditorApplication.update-=Tick;
+ if(testMouse!=null && testMouse.added) InputSystem.RemoveDevice(testMouse);
+ testMouse=null;
  if(originalInputSettings){var testSettings=UnityEngine.InputSystem.InputSystem.settings;UnityEngine.InputSystem.InputSystem.settings=originalInputSettings;originalInputSettings=null;Object.DestroyImmediate(testSettings);}
  if(Application.isBatchMode||System.Environment.GetCommandLineArgs().Contains("-cardExit"))EditorApplication.Exit(code);
  }

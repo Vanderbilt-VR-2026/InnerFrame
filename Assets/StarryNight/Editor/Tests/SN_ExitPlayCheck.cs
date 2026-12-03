@@ -83,6 +83,8 @@ namespace InnerFrame.StarryNight.EditorTools
             head = new GameObject("ExitCheckHead").transform;
             head.position = game.layout.OnGround(new Vector3(game.layout.playerSeat.x, 0f, game.layout.playerSeat.z)) + Vector3.up * game.layout.eyeHeight;
             game.HeadOverride = head;
+            // Place the world-space answers in front of the same visitor who aims the hand.
+            game.ui.Head = head;
             input = new SN_InputScripted();
             game.Input = input;
             SN_ExitJump.ToDone(game);
@@ -97,6 +99,12 @@ namespace InnerFrame.StarryNight.EditorTools
             Vector3 at = card.Buttons[answer].TransformPoint(card.Buttons[answer].rect.center);
             Vector3 hand = head.position + head.right * 0.18f - head.up * 0.3f + head.forward * 0.2f;
             input.aim = new Ray(hand, (at - hand).normalized);
+            if (pulls == 2)
+            {
+                int hit = card.Hit(input.aim);
+                Check(hit == answer, $"scripted ray hits {card.Buttons[answer].name} from the front (hit {hit}, expected {answer})");
+                W($"  trigger down: frame {Time.frameCount}, UI consuming input {VG_PanelInteraction.ConsumingInput}");
+            }
             input.SetTrigger(pulls == 2);
             pulls--;
         }

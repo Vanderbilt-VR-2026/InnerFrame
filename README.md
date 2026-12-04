@@ -1,115 +1,66 @@
 # InnerFrame
 
-InnerFrame is a multi-user VR experience that lets people step inside a famous painting, explore its world together, and interact with the artist who created it.
-
-Our first experience recreates Vincent van Gogh's *The Bedroom* as an explorable 3D room that keeps the painting's distinctive visual style.
-
-**Sprint 1:** [demo videos](https://drive.google.com/drive/folders/1R5MCu-oDcUeqRx6421TgvTctF0386qeQ?usp=sharing) · [Quest APK](https://drive.google.com/file/d/17uiKnb5k6u_mXPp79ScKJSJxzH3hdjVu/view?usp=sharing) · [what's in the build](#sprint-1-sep-17--oct-1) · [team and roles](#team-and-roles)
-
-## The experience
-
-1. A group of people meets in a shared virtual gallery.
-2. They find *The Bedroom*, along with some context about the painting.
-3. They step through the canvas into the room itself.
-4. Inside, they explore together, interact with objects, and talk with a 3D Van Gogh about the painting.
-
-## Getting started
-
-You only need to do these steps once per computer.
-
-1. **Install the tools**
-   - [Unity Hub](https://unity.com/download), then Unity **6000.3.23f1**. Please use this exact version. When installing it, also tick **Android Build Support**, which you need for building to the Quest.
-   - Git and Git LFS:
-     - Mac: `brew install git git-lfs`
-     - Windows: install [Git for Windows](https://git-scm.com/download/win). It includes Git LFS; keep that box ticked.
-
-2. **Download the project.** Put it in a folder that isn't synced by iCloud or OneDrive. On Windows, run these commands in Git Bash.
-
-```bash
-   git clone https://github.com/Vanderbilt-VR-2026/InnerFrame.git
-   cd InnerFrame
-   bash scripts/setup.sh
-```
-
-   `setup.sh` turns on Git LFS for this project and downloads the big files, such as models and textures. From then on, `git pull` downloads new ones automatically.
-
-3. **Open it in Unity.** In Unity Hub, click **Add → Add project from disk** and choose the `InnerFrame` folder. The first time you open it, Unity takes a few minutes to import everything.
-
-**Target device:** Meta Quest 3
-
-For day-to-day work (branches, pushing, and what the automatic check does), see [CONTRIBUTING.md](CONTRIBUTING.md).
+InnerFrame is a VR experience for Meta Quest 3 where people step inside Van Gogh's paintings, explore them together, and talk with the artist.
+Since Sprint 4 it is one journey through his last two years, from *The Bedroom* (Arles, 1888) to *Almond Blossom* (Saint-Rémy, 1890).
 
 ## Team and roles
 
 Roles are flexible, and design and QA are everyone's job.
 
-| Member | Major | Relevant skills | Responsibilities |
-|---|---|---|---|
-| Sonya Vu | CS | Programming, HCI | AI dialogue, programming interaction |
-| Charlyne Dong | CS | Product ideation and development, agents/AI, prototyping | Project management, concept, player experience |
-| Rowling Lin | Counseling | Graphic design, UX/UI design, Figma, interaction design | Storyboarding, prototyping, interaction design, visual design |
-| Serena Deng | CS | Product ideation and development, programming, concept development | Prototyping, player experience, programming interaction |
-| Cici Luo | CS | Software engineering, networking, backend systems, Git, system integration | Multiplayer, player synchronization, shared interactions, Unity systems integration |
+| Member        | Major      | Relevant skills                                                            | Responsibilities                                                                    |
+| ------------- | ---------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Sonya Vu      | CS         | Programming, HCI                                                           | AI dialogue, programming interaction                                                |
+| Charlyne Dong | CS         | Product ideation and development, agents/AI, prototyping                   | Project management, concept, player experience                                      |
+| Rowling Lin   | Counseling | Graphic design, UX/UI design, Figma, interaction design                    | Storyboarding, prototyping, interaction design, visual design                       |
+| Serena Deng   | CS         | Product ideation and development, programming, concept development         | Prototyping, player experience, programming interaction                             |
+| Cici Luo      | CS         | Software engineering, networking, backend systems, Git, system integration | Multiplayer, player synchronization, shared interactions, Unity systems integration |
 
-### Who did what in Sprint 1
+## Sprint 5 (Nov 15 – Dec 3)
 
-| Member | Sprint 1 focus |
-|---|---|
-| Cici Luo | **Gallery and entry experience**: the VR gallery and the walk up to *The Bedroom*. Also the engineering foundation: Unity/XR setup (OpenXR + XR Interaction Toolkit for Quest 3), Git LFS and repo structure, asset checks that run locally and in CI, and review/merge onto `main`. |
-| Rowling Lin | **Playable Bedroom**: graybox layout at the right scale, controller movement, grabbable objects, hinged doors, collision surfaces. |
-| Sonya Vu | **Gallery ↔ Bedroom transition** (`SceneChangeButton`, `SceneFader`): press the pedestal button to fade out, load the other scene, and fade back in. Also painting-to-world prototyping. |
-| Serena Deng | **Painterly visual direction**: stylized furniture and props in Blender with brushstroke textures, brought into Unity in `Bedroom_StyleExperiment` on top of Rowling's layout. Built the Sprint 1 APK. |
-| Charlyne Dong | **Painting-to-world prototyping and project management**: World Labs/Marble and Meshy experiments, sprint specs, backlog, and the demo video. |
+Sprint 5 joins the paintings into one story: in Follow Vincent mode he leads you from *The Bedroom* through *Café Terrace at Night* and *The Starry Night* to Almond Studio, and the Gallery sign tells you when you have reached the end ([#210](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/210), [#228](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/228), [#230](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/230)). *Café Terrace at Night* is now a full scene with a moving crowd and Vincent at his easel, *Almond Blossom* is a hidden ending found through *Window in the Studio*, and a short film about Vincent plays at the end and can be watched again from the Gallery ([#191](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/191), [#229](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/229), [#227](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/227), [#226](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/226), [#231](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/231)). Other players now see you as a full-body Boy or Girl, dialogue panels can be grabbed with Grip and placed in the world, and the image on Quest is sharper ([#205](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/205), [#198](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/198), [#201](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/201)).
 
-## Course
+**Demo video:** [InnerFrame Sprint 5 demo (Google Drive)](https://drive.google.com/file/d/1CELYmFaPB7X2_2P5S4OFkyQ1tLrjmVX5/view?usp=sharing)
 
-Built for *CS 4249 / CSET-CMA 3257: Virtual Reality Design* at Vanderbilt University, Fall 2026.
+**APK:** [InnerFrame Sprint 5 APK (Google Drive)](https://drive.google.com/file/d/1S98eYBxO_vG6xy77fBMacIrJJMydqjTR/view?usp=sharing), built from main at `797ec4d` (Dec 3).
 
-## Sprint 1 (Sep 17 – Oct 1)
+Access to the APK is restricted because the build contains our Convai API key. Request access through the Drive link.
 
-| | |
-|---|---|
-| Demo videos | [InnerFrame Sprint 1 demo (Google Drive)](https://drive.google.com/drive/folders/1R5MCu-oDcUeqRx6421TgvTctF0386qeQ?usp=sharing) |
-| Quest build | [InnerFrame-Sprint1.apk](https://drive.google.com/file/d/17uiKnb5k6u_mXPp79ScKJSJxzH3hdjVu/view?usp=sharing) (install steps below) |
-| Backlog | [InnerFrame Dashboard](https://github.com/orgs/Vanderbilt-VR-2026/projects/12) (project board, 6 epics) · [Issues](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues?q=is%3Aissue) |
-| Headset test | [#12](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues/12): the full path on a real Quest 3, built from `main` |
+**Board:** [InnerFrame Dashboard](https://github.com/orgs/Vanderbilt-VR-2026/projects/12)
 
-**Sprint goal:** a rough but playable path from the Gallery into the painting, and a decision on how to turn the painting into a 3D world. Visual polish was not the goal.
+### Run it
 
-### What works in the build
-1. Launch on Quest 3. You start in the **Gallery**, in immersive VR.
-2. Teleport across the gallery floor to *The Bedroom*.
-3. Press the button on its pedestal. The view fades out and you land in the **Bedroom**.
-4. In the Bedroom: walk around, grab the tumbler and the brush (Grip), and open the hinged doors.
-5. Press the pedestal button in the Bedroom to fade back to the Gallery.
+- **Quest 3:** install the APK above with Meta Quest Developer Hub (**Add a build**) or `adb install -r` with the downloaded file; or, with the Quest on USB in Developer Mode, **File > Build Profiles > Android > Build And Run**. If it says *Installation error*, an older InnerFrame build signed on another computer is in the way: uninstall it first (`adb uninstall com.UnityTechnologies.com.unity.template.urpblank`), then install again.
+- **Editor:** Unity **6000.3.23f1**. Clone, run `bash scripts/setup.sh` (Git LFS), open `Assets/Entrance/Scenes/Entrance.unity` and press Play: the build starts there, then the Gallery. Without a headset, the Editor has a desktop player.
 
-The Bedroom in the build is the painterly version (`Bedroom_StyleExperiment`): Serena's stylized furniture on Rowling's layout. Rowling's original graybox, with more grabbable objects, is in `Assets/Scenes/Bedroom.unity` (see [docs/bedroom/README.md](docs/bedroom/README.md)) but isn't in the build.
+### Merged since Sprint 4 (`sprint_4` → `sprint_5`)
 
-All of this was checked on a Quest 3 in [#12](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues/12) (immersive launch, tracking, teleport, the round trip, grabbing, no visible lag).
+| PR | What | Author |
+|---|---|---|
+| [#201](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/201) | Sharper image on Quest: MSAA 4x, render scale 1.0, HDR off, shadows to 15 m | @Ferestric |
+| [#208](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/208) | Almond Studio: music (Debussy, Deuxième Arabesque) | @SerenaDeng65 |
+| [#209](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/209) | Almond Studio: Vincent speaks his lines and answers when you hold B (Convai) | @SerenaDeng65 |
+| [#204](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/204) | Gallery: The Bedroom's hover rim outlines its frame, not the whole room | @Ferestric |
+| [#210](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/210) | Vincent leads the player to the next painting (The Starry Night, The Bedroom) | @cici-lxy |
+| [#205](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/205) | Player avatars: Boy or Girl, chosen in the Entrance, in every scene | @Ferestric |
+| [#198](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/198) | World-fixed dialogue Grip and recall, menu and physical scene guidance | @zerozero0713 |
+| [#229](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/229) | Adds a moving crowd to Café Terrace at Night. | @charlyne-dc |
+| [#189](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/189) | Painted Bedroom: daylight baked in Blender (lightmaps, Cycles probes, shadows) | @charlyne-dc |
+| [#191](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/191) | Café Terrace at Night: the environment, first pass (#141) | @charlyne-dc |
+| [#228](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/228) | Café Terrace: follow Vincent into The Starry Night (#217) | @charlyne-dc |
+| [#226](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/226) | Gallery: Window in the Studio + Almond Blossom's blank frame, found by leaving the studio | @SerenaDeng65 |
+| [#230](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/230) | Follow Vincent mode: complete the whole story (Almond Studio reports), Café leads on after Begin | @SerenaDeng65 |
+| [#231](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/231) | The ending film: plays by itself at the end of Almond Studio, and "Watch Vincent's story" in the Gallery | @SerenaDeng65 |
+| [#227](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/227) | Meet Vincent at the Café Terrace easel (#218) | @charlyne-dc |
 
 ### Known issues
-- The controller ray reaches too far, so objects can be used from across the room ([#18](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues/18)).
-- The Bedroom's return button needs a better spot ([#17](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues/17)).
-- The transition fades to plain black instead of an image ([#16](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues/16)).
-- Single player only. Multiplayer, voice and the 3D Van Gogh come in later sprints.
 
-### Painting-to-world experiments
-We tested three ways to turn the painting into a 3D world ([#15](https://github.com/Vanderbilt-VR-2026/InnerFrame/issues/15)):
+As stated in the merged pull requests:
 
-| Approach | Good at | Problem |
-|---|---|---|
-| World Labs / Marble | The whole room keeps the painting's look | One baked scene: no separate objects to grab |
-| Meshy | Separate objects that keep the painterly style (the bed kept its yellow wood and red blanket) | Very heavy: one bed was about 790k faces, too much for Quest without cleanup |
-| Blender + Unity (in the build now) | Clean objects that are easy to make interactive | Looks less like the painting |
+- Every headset in the same room needs the same build: an older build reads the other players' state wrongly ([#205](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/205)).
+- The Girl avatar's cuff frills float a little off her elbows when she reaches ([#205](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/205)).
+- *The Starry Night*: a page taken with the trigger can't be let go; it stays with that controller until the scene changes ([#210](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/210)).
+- *Café Terrace at Night*: the chairs have no colliders ([#191](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/191)).
+- Painted Bedroom: the scenery outside the window is a flat-coloured low-poly model that doesn't match the room's painted look ([#189](https://github.com/Vanderbilt-VR-2026/InnerFrame/pull/189)).
 
-### Next: Sprint 2 (Oct 1 – 15)
-Combine the three: Marble builds the room, Meshy builds only the objects you interact with (chair and pitcher first), Blender cleans them up when needed, and Unity adds physics and VR interaction. The first problem to solve: the Marble room already has a chair baked in, so the real, grabbable chair needs a way to replace it. Basic multiplayer also starts in Sprint 2.
-
-### Install the APK
-1. Download the APK to your computer.
-2. Connect your Meta Quest to your computer with a USB cable.
-3. Enable Developer Mode and accept the headset’s USB debugging prompt.
-4. Install the APK using Meta Quest Developer Hub.
-5. Launch InnerFrame on the headset.
-
-Built on October 1, 2026.
+---
+Earlier sprints: [Sprint 1 README](https://github.com/Vanderbilt-VR-2026/InnerFrame/blob/4a446d02e9332498396e2c648747f50fe0cc165a/README.md) (getting started, APK install) · [Sprint 2 README](https://github.com/Vanderbilt-VR-2026/InnerFrame/blob/sprint_2/README.md) · [Sprint 3 README](https://github.com/Vanderbilt-VR-2026/InnerFrame/blob/sprint_3/README.md) · [Sprint 4 README](https://github.com/Vanderbilt-VR-2026/InnerFrame/blob/sprint_4/README.md) · Day-to-day work: [CONTRIBUTING.md](CONTRIBUTING.md) · *CS 4249 / CSET-CMA 3257: Virtual Reality Design*, Vanderbilt University, Fall 2026.

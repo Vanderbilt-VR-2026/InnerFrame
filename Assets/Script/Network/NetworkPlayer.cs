@@ -50,8 +50,11 @@ public class NetworkPlayer : NetworkBehaviour
         if (!NetworkSession.FindPlayerRig(out var rig, out var eyes)) return;
         srcHead = eyes;
         if (rig.GetComponent<XROrigin>() == null) return;   // desktop (Editor): no controllers, the hands hang at the sides
-        srcLeft = FindChild(rig, "Left Controller") ?? FindChild(rig, "Left Hand");
-        srcRight = FindChild(rig, "Right Controller") ?? FindChild(rig, "Right Hand");
+        // the hands go where the hands hold the controllers (their grip pose), not to the controllers' pointer pose
+        var left = FindChild(rig, "Left Controller");
+        var right = FindChild(rig, "Right Controller");
+        srcLeft = left != null ? ControllerGrip.For(left, true) : FindChild(rig, "Left Hand");
+        srcRight = right != null ? ControllerGrip.For(right, false) : FindChild(rig, "Right Hand");
     }
 
     // No controller for this hand: hang it at the body's side, below the head, fingers down.

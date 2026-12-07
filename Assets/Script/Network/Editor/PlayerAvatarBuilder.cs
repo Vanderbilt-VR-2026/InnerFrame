@@ -8,7 +8,10 @@ using UnityEngine;
 /// Player avatars, last step. For each character in Assets/Script/Network/Avatars/ named in PlayerAvatarBody.Order
 /// (Avatar_BoyWorker.fbx: rigged in Mixamo, Art/Source/Avatars/make_mixamo_upload.py; Avatar_Girl.fbx: rigged with
 /// Rigify in Blender, Art/Source/Avatars/Girl/scripts/export_unity.py): imports it as a Humanoid, gives it a URP Lit material on its 2048 base colour
-/// (Avatars/Textures, from Art/Source/Avatars/make_textures.py) and an Animator with an IK pass, and saves
+/// (Avatars/Textures, from Art/Source/Avatars/make_textures.py), drawn on both faces, and an Animator with an IK
+/// pass, skins it with a copy of its mesh whose arms are freed from the torso (PlayerAvatarArmWeights,
+/// Avatars/&lt;name&gt;_Body.asset), cuts the forearms and hands out of that for your own view (Avatars/&lt;name&gt;_Forearms.asset,
+/// PlayerAvatarRig.forearms, used by PlayerViewArms), and saves
 /// Resources/PlayerAvatars/&lt;name&gt;.prefab with PlayerAvatarRig. An "Idle" clip in the folder (a Mixamo animation,
 /// "FBX for Unity, Without Skin", file name containing "Idle") plays under the IK if there is one.
 /// Safe to run again: assets keep their GUIDs. Menu: InnerFrame > Multiplayer > Build Player Avatars.
@@ -61,6 +64,7 @@ public static class PlayerAvatarBuilder
         importer.clipAnimations = takes;
         importer.materialImportMode = ModelImporterMaterialImportMode.None;  // our own material, below
         importer.importCameras = importer.importLights = importer.importBlendShapes = false;
+        importer.isReadable = true;   // PlayerAvatarArmWeights copies the mesh; the game draws that copy, not this one
         importer.SaveAndReimport();
 
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
@@ -93,8 +97,11 @@ public static class PlayerAvatarBuilder
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // the arms follow the controllers even off screen
 
         var material = Material(name);
+        Mesh forearms = null;
         foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
+            r.sharedMesh = PlayerAvatarArmWeights.Free(name, Dir, r, animator);   // the arms freed from the torso
+            forearms = PlayerAvatarArmWeights.Forearms(name, Dir, r, animator, BareForearms.Contains(name) ? BaseColor(name) : null);   // your own view of them
             r.sharedMaterials = Enumerable.Repeat(material, r.sharedMaterials.Length).ToArray();
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             r.updateWhenOffscreen = true;   // IK moves the hands outside the bind-pose bounds
@@ -105,6 +112,7 @@ public static class PlayerAvatarBuilder
         var headBone = animator.GetBoneTransform(HumanBodyBones.Head);
         rig.eyeHeight = headBone.position.y - go.transform.position.y + 0.08f;
         rig.eyeForward = 0.09f;
+        rig.forearms = forearms;
 
         // a long skirt (Skirt_* bones, the Girl): keep it clear of the legs
         bool skirt = go.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Skirt_Front_1");
@@ -115,6 +123,18 @@ public static class PlayerAvatarBuilder
         Object.DestroyImmediate(go);
         Debug.Log($"[PlayerAvatarBuilder] {prefabPath}: eyes at {rig.eyeHeight:F2} m, {avatar.humanDescription.human.Length} Humanoid bones");
         return true;
+    }
+
+    // bodies whose own first-person forearms show skin only, no sleeve or cuff (the Girl's lace looks messy that close)
+    static readonly string[] BareForearms = { "Avatar_Girl" };
+
+    // the base colour as a CPU copy (the imported texture isn't readable)
+    static Texture2D BaseColor(string name)
+    {
+        string file = $"{Dir}/Textures/{name}_BaseColor.jpg";
+        if (!File.Exists(file)) return null;
+        var tex = new Texture2D(2, 2);
+        return tex.LoadImage(File.ReadAllBytes(file)) ? tex : null;
     }
 
     static Material Material(string name)
@@ -133,6 +153,10 @@ public static class PlayerAvatarBuilder
         mat.SetColor("_BaseColor", Color.white);
         mat.SetFloat("_Smoothness", 0.15f);
         mat.SetFloat("_Metallic", 0f);
+        // both faces: the Tripo bodies are open at the sleeve ends, collars and cuffs, and a reaching arm shows the
+        // inside of its sleeve, which would otherwise be a hole through the body
+        mat.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+        mat.doubleSidedGI = true;
         EditorUtility.SetDirty(mat);
         return mat;
     }

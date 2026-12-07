@@ -1,11 +1,22 @@
-# Café Terrace at Night (environment, first pass)
+# Café Terrace at Night
+
+The Gallery painting menu and the Bedroom's Follow Vincent exit both lead to this scene. See [Meeting Vincent](vincent.md) for the controls, painting sources, test record and handoff to #218 and #217.
+
+## Environment baseline (November 11)
+
+## Café crowd in Play Mode (December 2)
+
+Open `Assets/CafeTerrace/Scenes/CafeTerrace.unity` and press Play. The scene loads the installed crowd prefab at runtime. Five patrons sit at existing chairs, the youth walks down the street and settles, and three pedestrians and the waiter use the approved standing idle. The horse and coach stay parked. The seated driver shares the dark-coat patron’s rig.
+
+**Tools > InnerFrame > Cafe Terrace > Rebuild Crowd** regenerates `Resources/CT_CafeCrowd.prefab` from the installed models, motion and diffuse maps. For a repeatable batch Play Mode capture, use `-executeMethod InnerFrame.CafeTerrace.EditorTools.CT_CrowdReview.RunInstalled`. The probe exits after writing painter, side and coach views plus motion and contact measurements to `Logs/CrowdReview/`. The editor needs graphics enabled for camera captures.
+
 
 Owner: Charlyne (Sprint 4, #141). The square in front of the café in Arles at night: the yellow wall and awning, the
 terrace with its tables, the cobbled street running down between blue houses, a starry sky. The visitor walks in; Vincent
 will stand at his easel where the scene lines up with the painting.
 
 **State (2026-11-11): the environment only.** It builds and renders in the Editor. Not yet: in the build list, entered
-from the Gallery, a multiplayer room, Vincent, people, the tree, the carriage (grey and pink stand-ins named `PH_...`),
+from the Gallery, a multiplayer room, Vincent, people, the carriage (grey and pink stand-ins named `PH_...`),
 sound. **Not tried on a headset yet.**
 
 ## Open it
@@ -61,30 +72,71 @@ tuned to this scene's target image; more stars than hers, as in the painting.
 
 The rig is 0.8, as in every scene. The set is modelled in real metres and scaled 0.9 at runtime
 (`CT_Layout.worldScale`), so it feels 1.125× real size: chosen on a Quest 3 on 2026-11-11 (at 0.8, which is 1:1 and
-what the Bedroom uses today, it felt a little small). Both numbers are in the layout only. Vincent, when he is added,
-has to be scaled by the same 0.9 / 0.8.
+what the Bedroom uses today, it felt a little small). Both numbers come from the layout. The standing Vincent uses their ratio, 0.9 / 0.8.
 
 ## Hooks for the rest of the journey
 
 - `CT_Bootstrap.SpawnPose`: where the visitor arrives, in front of the small door of the back row (from the Bedroom).
 - `CT_Bootstrap.PainterPose`, `VincentPose`: where the scene lines up with the painting, and where Vincent stands.
-- `CT_ExitTrigger.Reached`: a step or two past the end of the street (on to The Starry Night). It only raises the event
-  unless `loadScene` is ticked.
+- The street-end box emits `CT_ExitTrigger.Reached` once per visit. At world scale 0.9, its center is
+  (−0.09, 0.90, 20.25) and the carriage stands at Z = 18.00. Vincent finishes on the right side of that box.
+
+### Leaving the café (#217)
+
+Point at **Finish visiting the café** beside the easel and pull the trigger. Arriving via Bedroom’s **Follow Vincent**
+offers **Follow Vincent** and **Back to the Gallery**. Follow sends Vincent down the street and past the carriage.
+You can move or stay by the easel. When he arrives, the gold rises and the story order selects The Starry Night.
+Entering Café from its Gallery painting or opening Café directly in the Editor offers **Back to the Gallery**.
+
+The Café checks the departure scene while the incoming fade is active, even if the gold has timed out.
+A failed Gallery departure reopens the same choice card if the player is still in the café. The player
+menu and the card share the same Gallery return. The exit binds to the animated Figure on the conversational Vincent
+created under the bootstrap in Awake (#218). Without that actor, it uses the Figure from the shared Vincent prefab at
+`VincentPose`, hides the Vincent stand-in, and keeps the existing easel. No voice service is needed for the exit.
+
+### Integrated Editor check
+
+Run from this worktree with Unity closed and Git LFS assets downloaded. On macOS:
+
+```bash
+git lfs pull && bash scripts/test-cafe-exit.sh
+```
+
+The script runs the existing Bedroom Play check twice using the pinned Editor and saves each result under `Logs/`.
+Each pass exercises Bedroom → Gallery → the Gallery’s Café painting → Gallery, followed by Bedroom → Café via Follow.
+One pass then chooses Follow for The Starry Night and the other chooses Back. The runner casts synthetic 2 m rays
+from the visitor's side, dispatches clicks to the first tracked-device UI hit, replays clicks and counts scene arrivals.
+It checks that Vincent plays the walking clip, reaches the street-end box and leaves the local rig in place horizontally.
+Physical aiming, route clearance and the appearance of the transition need a headset check.
+
+### Verification record, December 1, 2026
+
+- [V] The exit and Editor runner compiled against the Unity 6000.3.23f1 managed assemblies, both with the branch bootstrap and with the in-progress #218 bootstrap.
+- [V] A standalone harness using the production exit, flow and lead with simulated engine, UI and loading passed six visits. It covered guided Follow, guided Back, repeat free visits, a failed Gallery return and a failed menu departure during the walk. Each visit produced one card and one successful load request. Guided Follow ended at world Z = 20.25.
+- [V] A batch Editor attempt timed out connecting to the Unity Licensing Client before Play Mode. Android Debug Bridge listed no attached devices.
+- [I] The real journeys, walking animation playback and controller interaction still need the integrated Editor and Quest checks.
+
+### Quest 3 acceptance for #217
+
+1. From Bedroom, finish the portrait and follow Vincent into Café. Walk to the carriage and back to the easel. Exploring should leave you in Café until you explicitly finish.
+2. At the easel, aim at **Finish visiting the café**, pull twice, and choose **Follow Vincent**. Look for one actor walking past the carriage. Walk a few steps, then stand still. Check movement remains yours, the easel stays put, and the gold reveals The Starry Night once.
+3. Repeat the Bedroom arrival and choose **Back to the Gallery**. Enter Café again from the Gallery painting. Finish and check the only answer returns you to the Gallery once. Repeat with the player menu open and closed to check it takes priority.
 
 ## Counts (Editor, edit mode, 2026-11-11)
 
-About 414,000 triangles, 51 renderers, 56 material slots, 19 materials. Budget on Quest: 300–500k triangles. The people,
-tree and carriage are not in yet. Draw calls in a frame and frame rate on a headset: not measured.
+About 434,000 triangles, 51 renderers, 55 material slots, 20 materials. Budget on Quest: 300–500k triangles. The people
+and the carriage are not in yet. Draw calls in a frame and frame rate on a headset: not measured.
 
 ## Known gaps
 
 - Surfaces: the yellow wall, cobbles, planks and awning use prototype textures cut from the target images; the other
   walls, the shop front and the shutters use script-made streaks. Painted swatches are to come.
-- Stand-ins for people, tree, carriage, easel.
+- Stand-ins for people, carriage, easel. The tree is the full Tripo model reduced by script (no Tripo retopo yet), and
+  it branches lower than in the target images.
 - No colliders on chairs; tables have boxes. The ground, terrace and pavements are teleport areas.
 
 ## Headset tests wanted
 
 1. Does it hold 72 fps standing by the terrace and looking down the street?
-2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.8)?
+2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.9)?
 3. Can you walk and teleport onto the terrace and along the street to its end without getting stuck?

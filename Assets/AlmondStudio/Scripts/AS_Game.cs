@@ -29,7 +29,6 @@ namespace InnerFrame.AlmondStudio
         [Tooltip("Theo's letter in Vincent's hand (taken in Arrive).")] public Transform letterInHand;
         public AS_LetterView letterView;
         [Tooltip("Almond Blossom on his easel, shown at the end.")] public GameObject endPainting;
-        [Tooltip("The epilogue card: the painting and what became of it.")] public AS_EpilogueView epilogue;
         public AS_IInput Input { get; set; }
         [Header("Vincent talks (his voice, and hold B to ask him)")]
         [Tooltip("Vincent's body (v2 or the stand-in): his voice plays from here, and hold B asks him (SpeechToProxy, Convai).")]
@@ -85,8 +84,8 @@ namespace InnerFrame.AlmondStudio
             }
             if (letterInHand != null) letterInHand.gameObject.SetActive(true);
             if (letterView != null) letterView.Hide(atOnce: true);
-            if (epilogue != null) epilogue.Hide();
             endPhase = 0;
+            filmEnded = false;
             if (endPainting != null)
             {
                 // its full size, read once (a restart in the middle of growing in must not keep the half size)
@@ -139,7 +138,10 @@ namespace InnerFrame.AlmondStudio
                     guides.Show(true);
                     break;
                 case AS_State.Done:
-                    // the bloom and the petals first; the easel and the epilogue follow (Update)
+                    // The tree is painted: the story's last stop is complete (Follow Vincent mode). Only finishing
+                    // counts; leaving early from the menu still blooms the tree and reveals the painting, but does not.
+                    InnerFrame.Gallery.GalleryExperience.ReportStoryComplete(gameObject.scene.name);
+                    // the bloom and the petals first; the easel and the film (Follow Vincent) follow (Update)
                     Hint(null);
                     guides.Show(false);
                     Pose(layout.vincentHappyClip);
@@ -153,10 +155,11 @@ namespace InnerFrame.AlmondStudio
 
         // Native input already filters the controller owning a panel. The one-pointer desktop fallback keeps
         // its existing hover guard; modal menus/fades still block both hands in every input mode.
-        bool SceneInputBlocked => Input != null && Input.AimsFromHead ? PlayerMenu.MenuOpen : PlayerMenu.BlocksSceneInput;
+        bool SceneInputBlocked => VG_EndingFilm.Playing || (Input != null && Input.AimsFromHead ? PlayerMenu.MenuOpen : PlayerMenu.BlocksSceneInput);
 
         void Update()
         {
+            if (leaving) { guides.HideBeam(); return; }   // the last look at the window: the story has ended
             bool held = Input != null && Input.TriggerHeld;   // the trigger's press, once per frame
             triggerPressed = held && !triggerWas && !SceneInputBlocked;
             triggerWas = held;
@@ -387,8 +390,17 @@ namespace InnerFrame.AlmondStudio
         }
 
         void LateUpdate() => FollowHand();
-        void OnEnable() => Application.onBeforeRender += FollowHand;   // the controller's newest pose, as XRI does
-        void OnDisable() => Application.onBeforeRender -= FollowHand;
+        void OnEnable()
+        {
+            Application.onBeforeRender += FollowHand;   // the controller's newest pose, as XRI does
+            HookLeaving();
+        }
+
+        void OnDisable()
+        {
+            Application.onBeforeRender -= FollowHand;
+            UnhookLeaving();
+        }
 
         /// <summary>The trigger's press (not hold): true on the frame it goes down.</summary>
         bool triggerPressed;
@@ -441,11 +453,15 @@ namespace InnerFrame.AlmondStudio
         }
 
         // ------------------------------------------------------------------------------------------------ the ending
-        int endPhase;      // Done: 0 the bloom, 1 he turns to his easel and Almond Blossom appears, 2 the epilogue
+        int endPhase;      // Done: 0 the bloom, 1 he turns to his easel and Almond Blossom appears, 2 a last look, 3 leaving, 4 the film
         float endPhaseAt;
+        bool filmEnded;    // the film ended in the cream: the way out goes straight to the Gallery
 
         /// <summary>After the bloom (endEaselDelay): he turns to his easel, where Almond Blossom grows in, and says
-        /// lineEasel; hint "Turn around". When you look at it (endLookDegrees) or after endEpilogueWait, the epilogue card.</summary>
+        /// lineEasel; hint "Turn around". When you look at it (endLookDegrees) or after endEpilogueWait: in Follow Vincent
+        /// mode (or with no mode chosen) the first time, the ending film (VG_EndingFilm), and from its cream the Gallery; otherwise a last look
+        /// (leaveAfterPainting, or the trigger after leaveTriggerAfter) and the usual way out. The epilogue card is gone
+        /// (2026-12-03): the film tells what became of the painting.</summary>
         void Ending()
         {
             var cam = Camera.main;
@@ -471,13 +487,193 @@ namespace InnerFrame.AlmondStudio
                                Vector3.Angle(cam.transform.forward, endPainting.transform.position - cam.transform.position) < layout.endLookDegrees;
                 if ((looking && t > layout.endPaintingSeconds) || t > layout.endEpilogueWait || endPainting == null)
                 {
-                    endPhase = 2;
+                    endPhase = 2; endPhaseAt = stateTime;
                     Hint(null);
-                    if (ui != null) ui.Clear();
-                    if (epilogue != null && cam != null) epilogue.Show(cam.transform, layout.epilogueTitle, layout.epilogueText, layout.epilogueCredit);
                     Input?.Haptic(0.3f, 0.15f);
+                    // Follow Vincent, or no mode chosen yet (as Vincent's exit invitations): the story's end, the film
+                    // by itself, once a session. Only Explore Freely, chosen on the sign, leaves it to the Gallery button.
+                    if (InnerFrame.Gallery.GalleryExperience.OffersGuidedExit
+                        && !InnerFrame.Gallery.GalleryExperience.EndingFilmSeen)
+                    {
+                        // The studio goes dark, the film plays, and the Gallery comes out of the cream it ends on, in
+                        // front of the blank frame (Leave, filmEnded).
+                        if (ui != null) ui.Clear();
+                        endPhase = 4;
+                        InnerFrame.Gallery.GalleryExperience.EndingFilmSeen = true;
+                        VG_EndingFilm.Play(layout.leaveCream, keepCream: true, done: () => { if (this != null) LeaveAfterFilm(); });
+                    }
                 }
             }
+            else if (endPhase == 2)
+            {
+                // a last look at the painting on his easel: you leave by yourself after a while, or sooner with the trigger
+                float t = stateTime - endPhaseAt;
+                if (t > layout.leaveAfterPainting || (t > layout.leaveTriggerAfter && TriggerPressed()))
+                {
+                    endPhase = 3;
+                    var fader = SceneFader.Instance;
+                    if (!fader.IsTransitioning) fader.FadeToScene(PaintingNames.Gallery, 1f);   // LeaveHook runs first
+                }
+            }
+        }
+
+        void LeaveAfterFilm()
+        {
+            if (endPhase != 4 || leaving) return;
+            endPhase = 3;
+            filmEnded = true;
+            var fader = SceneFader.Instance;
+            if (!fader.IsTransitioning) fader.FadeToScene(PaintingNames.Gallery, 1f);   // LeaveHook runs first
+        }
+
+        // ------------------------------------------------------------------------------------------------ leaving
+        // Every way out (the end of the story, or Back to Gallery from the menu at any moment) ends the same way (Serena,
+        // 2026-11-17): a quick dip, and you stand where the whole tree fits the window; the window opens and the tree is
+        // in full bloom (if you hadn't finished, it blooms now); a moment's look; then the colour drains and a canvas's
+        // cream comes up (SceneFader.NextPlainColour), and the Gallery comes out of the same cream in front of the blank
+        // frame, which then shows Almond Blossom (InnerFrame.Gallery.GalleryPainting.blankUntilPainted).
+
+        bool leaving;
+        Func<string, IEnumerator> leaveHook, leaveBefore;
+        UnityEngine.Rendering.VolumeProfile drainProfile;
+
+        /// <summary>True from the moment the last look at the window begins (for the checks).</summary>
+        public bool Leaving => leaving;
+
+        void HookLeaving()
+        {
+            if (leaveHook == null) leaveHook = LeaveHook;
+            if (SceneFader.BeforeSceneChange == leaveHook) return;
+            leaveBefore = SceneFader.BeforeSceneChange;
+            SceneFader.BeforeSceneChange = leaveHook;
+        }
+
+        void UnhookLeaving()
+        {
+            if (leaveHook != null && SceneFader.BeforeSceneChange == leaveHook) SceneFader.BeforeSceneChange = leaveBefore;
+            leaveBefore = null;
+        }
+
+        /// <summary>SceneFader.BeforeSceneChange while the studio is open: whatever was hooked before, then the ending.</summary>
+        IEnumerator LeaveHook(string to)
+        {
+            if (leaveBefore != null) yield return leaveBefore(to);
+            if (this != null && isActiveAndEnabled) yield return Leave(to);
+        }
+
+        IEnumerator Leave(string to)
+        {
+            if (leaving) yield break;
+            leaving = true;
+            Active = -1;
+            ResetLines();
+            if (ui != null) ui.Clear();
+            Hint(null);
+            if (letterView != null) letterView.Hide(atOnce: true);
+            guides.Show(false);
+            guides.HideBeam();
+            if (PlayerMenu.MenuOpen) PlayerMenu.Instance.Toggle();   // its Back started this: out of the way of the last look
+
+            if (filmEnded || VG_EndingFilm.Playing)
+            {
+                // The film's cream is already up (or the menu's Back came during the film): no last look at the window;
+                // the fader's cream comes up over the film's, and the Gallery comes out of it in front of the frame.
+                VG_EndingFilm.StopCurrent();
+                if (blossoms != null) blossoms.OpenAllInAWave(0.01f);
+                PlayerPrefs.SetInt(PaintingNames.AlmondPaintedPref, 1);
+                PlayerPrefs.Save();
+                PaintingNames.LeftAlmondStudio = to == PaintingNames.Gallery;
+                var cream = SceneFader.Instance;
+                cream.NextPlainColour = layout.leaveCream;
+                cream.NextFadeOutSeconds = 0.3f;
+                yield break;
+            }
+
+            // a quick dip; under it you are moved to the window, which opens, and the tree comes into full bloom
+            var dip = MakeDip(out var dipMat);
+            yield return DipTo(dipMat, 0f, 1f, layout.leaveDipSeconds);
+            var eye = transform.TransformPoint(layout.leaveEye);
+            float yaw = transform.eulerAngles.y + layout.leaveYaw;
+            NetworkSession.PutPlayer(eye, yaw);
+            if (window != null && !window.IsOpening) window.Open();
+            bool wasInBloom = blossoms == null || blossoms.AllOpen;
+            if (blossoms != null) blossoms.OpenAllInAWave(layout.blossomWaveSeconds);
+            else if (Branches != null) { foreach (var b in Branches) b.progress = 1f; tree?.SetProgress(Branches); }
+            yield return null;
+            NetworkSession.PutPlayer(eye, yaw);   // again, with the headset's newest pose
+            yield return DipTo(dipMat, 1f, 0f, layout.leaveDipSeconds);
+            if (dip != null) Destroy(dip);
+            if (dipMat != null) Destroy(dipMat);
+
+            // the look: the wave first if the tree wasn't in bloom yet
+            float hold = layout.leaveHoldSeconds + (wasInBloom ? 0f : layout.blossomWaveSeconds);
+            for (float t = 0f; t < hold; t += Time.unscaledDeltaTime) yield return null;
+
+            // it's painted: the Gallery's blank canvas shows it from now on, for good
+            PlayerPrefs.SetInt(PaintingNames.AlmondPaintedPref, 1);
+            PlayerPrefs.Save();
+            PaintingNames.LeftAlmondStudio = to == PaintingNames.Gallery;
+            // the fader's own fade-out is the cream; the colour drains under it at the same pace
+            var fader = SceneFader.Instance;
+            fader.NextPlainColour = layout.leaveCream;
+            fader.NextFadeOutSeconds = layout.leaveFadeSeconds;
+            StartCoroutine(Drain(layout.leaveFadeSeconds));
+        }
+
+        /// <summary>A black sphere round the eyes for the dip (SceneFader's own is busy with this transition).</summary>
+        GameObject MakeDip(out Material mat)
+        {
+            mat = null;
+            var cam = Camera.main;
+            if (cam == null) return null;
+            var s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(s.GetComponent<Collider>());
+            s.name = "AS Leave Dip";
+            s.transform.SetParent(cam.transform, false);
+            float d = Mathf.Max(cam.nearClipPlane * 3f, 0.1f) * 2f;
+            s.transform.localScale = new Vector3(-d, d, d);
+            mat = new Material(Shader.Find("Sprites/Default")) { renderQueue = 5000, color = new Color(0f, 0f, 0f, 0f) };
+            var r = s.GetComponent<Renderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return s;
+        }
+
+        static IEnumerator DipTo(Material mat, float from, float to, float seconds)
+        {
+            if (mat == null) yield break;
+            for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime)
+            {
+                mat.color = new Color(0f, 0f, 0f, Mathf.Lerp(from, to, t / seconds));
+                yield return null;
+            }
+            mat.color = new Color(0f, 0f, 0f, to);
+        }
+
+        /// <summary>The colour drains out of the studio while the cream comes up (a global Volume's saturation, -100 at
+        /// 60% of the way); near the end, under the cream, it comes back, so the last frame is the cream itself and not
+        /// a grey one.</summary>
+        IEnumerator Drain(float seconds)
+        {
+            var cam = Camera.main;
+            var data = cam != null ? cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>() : null;
+            if (data != null) data.renderPostProcessing = true;
+            var go = new GameObject("AS Leave Drain");
+            var volume = go.AddComponent<UnityEngine.Rendering.Volume>();
+            volume.isGlobal = true;
+            volume.priority = 100f;
+            drainProfile = ScriptableObject.CreateInstance<UnityEngine.Rendering.VolumeProfile>();
+            volume.sharedProfile = drainProfile;
+            var colour = drainProfile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>();
+            colour.saturation.overrideState = true;
+            for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime)
+            {
+                float k = t / seconds;
+                colour.saturation.value = -100f * Mathf.SmoothStep(0f, 1f, k / 0.6f) * (1f - Mathf.SmoothStep(0f, 1f, (k - 0.85f) / 0.15f));
+                yield return null;
+            }
+            colour.saturation.value = 0f;
         }
 
         /// <summary>His yaw to face a point.</summary>
@@ -531,6 +727,7 @@ namespace InnerFrame.AlmondStudio
         void OnDestroy()
         {
             if (talker != null) talker.ConversationChanged -= OnConversation;
+            if (drainProfile != null) Destroy(drainProfile);
         }
 
         void OnConversation(bool active)

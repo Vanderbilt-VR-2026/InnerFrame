@@ -14,14 +14,18 @@ namespace InnerFrame.CafeTerrace
     public class CT_Bootstrap : MonoBehaviour
     {
         public CT_Layout layout;
-        public GameObject setPrefab, placeholdersPrefab, chairsPrefab, tablesPrefab, lanternPrefab, flamePrefab, skyPrefab;
+        public GameObject setPrefab, placeholdersPrefab, chairsPrefab, tablesPrefab, lanternPrefab, treePrefab, flamePrefab, skyPrefab;
 
         public Transform World { get; private set; }
 
+        // The scene owns the actor. The exit can use this same talker and animator when the visitor follows him.
+        public SpeechToProxy Vincent { get; private set; }
+
         void Awake()
         {
-            PlaceRig();
             BuildWorld();
+            MeetVincent();
+            PlaceRig();
             RenderSettings.skybox = null;
             RenderSettings.fog = false;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
@@ -33,16 +37,62 @@ namespace InnerFrame.CafeTerrace
         /// <summary>Where the painter stands and looks, in world space: from here the scene lines up with the painting.</summary>
         public Pose PainterPose => new Pose(layout.World(layout.painter), Quaternion.Euler(0f, layout.painter.yaw, 0f));
         /// <summary>Where Vincent stands by his easel, in world space.</summary>
-        public Pose VincentPose => new Pose(layout.World(layout.vincent), Quaternion.Euler(0f, layout.vincent.yaw, 0f));
+        public Pose VincentPose
+        {
+            get
+            {
+                var feet = layout.World(layout.vincent);
+                var toward = SpawnPose.position - feet;
+                var turn = toward.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(toward) : Quaternion.Euler(0f, layout.vincent.yaw, 0f);
+                return new Pose(feet, turn);
+            }
+        }
         /// <summary>Where the visitor arrives: in front of the small door, facing down the street.</summary>
         public Pose SpawnPose => new Pose(layout.World(layout.spawn), Quaternion.Euler(0f, layout.spawn.yaw, 0f));
+
+        void MeetVincent()
+        {
+            var prefab = Resources.Load<GameObject>("VG_Vincent");
+            if (prefab == null)
+            {
+                Debug.LogError("[CT] Missing Resources/VG_Vincent. Check the project assets.", this);
+                return;
+            }
+
+            var pose = VincentPose;
+            var actor = Instantiate(prefab, pose.position, pose.rotation, transform);
+            actor.name = "CT_Vincent";
+            actor.transform.localScale = Vector3.one * (layout.worldScale / layout.rigScale);
+
+            // Leave room beside his brush arm when he turns or leans toward a visitor.
+            var easel = actor.transform.Find("VG_Easel");
+            if (easel != null) easel.localPosition += Vector3.right * 0.46f;
+
+            // The shared standing prefab also serves the Bedroom. Its mirror quest must never start in the square.
+            var mirror = actor.GetComponent<MirrorScene>();
+            if (mirror != null) { mirror.enabled = false; Destroy(mirror); }
+            Vincent = actor.GetComponent<SpeechToProxy>();
+            var notes = VincentObjectTalk.Load(gameObject.scene.name);
+            if (notes != null) Vincent.SceneContext = notes.room;  // audio proxy; Convai text uses VincentObjectTalk
+
+            // The exported stand-ins are individual meshes. Keep the rest of the square and the edit-mode check views.
+            var placeholders = World.Find("CT_Placeholders");
+            if (placeholders != null)
+                foreach (var mesh in placeholders.GetComponentsInChildren<MeshRenderer>())
+                    if (mesh.name == "PH_Vincent" || mesh.name == "PH_Easel") mesh.gameObject.SetActive(false);
+        }
 
         void PlaceRig()
         {
             var origin = FindAnyObjectByType<XROrigin>();
             if (origin == null) return;
             var at = SpawnPose;
-            origin.transform.SetPositionAndRotation(at.position + Vector3.up * 0.15f, at.rotation);   // onto the pavement
+            // Frame Vincent and the street together. Keep the door and the layout's down-street heading as anchors.
+            var turn = at.rotation;
+            var toward = VincentPose.position - at.position;
+            if (Vincent != null && toward.sqrMagnitude > 0.0001f)
+                turn = Quaternion.Slerp(turn, Quaternion.LookRotation(toward), 0.5f);
+            origin.transform.SetPositionAndRotation(at.position + Vector3.up * 0.15f, turn);   // onto the pavement
         }
 
         /// <summary>Spawns everything; also used by the screenshot tool (edit mode, no Play).</summary>
@@ -61,9 +111,21 @@ namespace InnerFrame.CafeTerrace
             Spawn(chairsPrefab, "CT_Chairs");
             Spawn(tablesPrefab, "CT_Tables");
             Spawn(lanternPrefab, "CT_Lantern");
+            Spawn(treePrefab, "CT_Tree");
 
             var flame = Spawn(flamePrefab, "CT_Flame");
             if (flame != null) flame.transform.localPosition = CT_Layout.ToUnity(layout.flame);
+            var crowd = Resources.Load<GameObject>("CT_CafeCrowd");
+            if (crowd != null)
+            {
+                Spawn(crowd, "CT_CafeCrowd");
+                var markers = World.Find("CT_Placeholders");
+                if (markers != null)
+                    foreach (var marker in markers.GetComponentsInChildren<MeshRenderer>())
+                        if (marker.name.StartsWith("PH_Customer_") || marker.name.StartsWith("PH_Pedestrian_") ||
+                            marker.name == "PH_Waiter" || marker.name == "PH_CarriageAndHorse")
+                            marker.gameObject.SetActive(false);
+            }
             return World;
         }
 

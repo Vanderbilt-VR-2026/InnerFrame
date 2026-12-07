@@ -14,9 +14,12 @@ namespace InnerFrame.Gallery
         public static event Action Changed;
         static readonly HashSet<string> completed = new HashSet<string>();
         public static bool OffersGuidedExit => !HasChosen || Selected == Mode.Guided;
+        /// <summary>The ending film has played by itself at the end of Almond Studio this session (Follow Vincent, or no
+        /// mode chosen). Watching it from the Gallery's "Watch Vincent's story" doesn't count.</summary>
+        public static bool EndingFilmSeen { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset() { Selected = Mode.Free; HasChosen = false; completed.Clear(); Changed = null; }
+        static void Reset() { Selected = Mode.Free; HasChosen = false; EndingFilmSeen = false; completed.Clear(); Changed = null; }
 
         public static void Select(Mode mode) { Selected = mode; HasChosen = true; Changed?.Invoke(); }
         public static bool IsComplete(string scene) => completed.Contains(scene);

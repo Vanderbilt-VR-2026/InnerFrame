@@ -1,26 +1,21 @@
 # Player menu
 
-The selected design is **classification + content in two columns**. The left
-column keeps Controls, Audio, Back to Gallery, Settings, Restart and Leave
-session in place. The right column changes when a category is selected.
-The left controller Menu button (≡), or M in the Editor, opens the Audio page.
-There is no Resume button; the top-right × or another Menu press closes the panel.
+On your first [Gallery visit](../gallery-welcome/README.md), choose **Follow Vincent** for the gold trail or **Explore Freely** to browse on your own. Until you choose, the left controller Menu button (≡) or M in the Editor recentres the picker.
+
+After choosing, press Menu or M to open the two-column menu on Audio. Select a category on the left to see its contents on the right. The upper-right × or another Menu press closes the panel.
 
 ## Design reference confirmed on 2026-11-18
 
 Keep the approved English-only quick-menu mockup: the shared black/night-blue
 and gold artwork, Libre Baskerville, and the original Gallery temple icon.
 The full menu has categories on the left and their content on the right:
-Controls, Audio, Back to Gallery, Settings, Restart, and Leave session.
-Audio provides master volume and mute. Settings provides Vincent subtitles
-and menu size (85–115%); English is a read-only language label. Back to
-Gallery, Restart, and Leave session require confirmation; Gallery is disabled
-when already there. Close with ×, without a Resume button.
+Controls, Audio, My Visit in the Gallery or Back to Gallery in a painting,
+Settings, Restart and Leave session. Back to Gallery, Restart and Leave session require confirmation.
 
 This controller-open menu is now implemented. The panel appears in front of
 the player, then holds its world position and orientation when the player
 turns or walks. It is not parented to the head and does not use the HUD compositor.
-The corner shortcuts and wrist tag are no longer spawned. Dialogue, tutorials, wayfinding and story panels now use the same world-anchor behavior, with controller drag and an explicit dismiss cross. The screenshot is kept in the local project deliverables:
+The corner shortcuts and wrist tag are no longer spawned. The guide and hints stay where you place them. Vincent’s spoken captions follow him until you move or dismiss the current answer. The screenshot is kept in the local project deliverables:
 `VR-Quick-Menu-Functions-20261117/quick-menu-functions.png`.
 
 The panel is built at runtime from
@@ -33,9 +28,10 @@ or shared XR setup needs another menu instance.
 | Entry | Behavior |
 | --- | --- |
 | Left controller Menu / Editor M | Toggle the full panel, starting with Audio; holding does not repeatedly toggle |
-| Controls | Basic binding summary; Open controller guide opens the complete painted controller diagram in the same scene; Bring dialogue here recalls the current scene’s latest spoken caption; Show hidden panels restores dismissed eligible prompts/choices |
+| Controls | Basic binding summary; Open controller guide opens the complete painted controller diagram in the same scene; Show last dialogue recalls the current scene’s latest spoken caption; Show hidden panels restores dismissed eligible prompts/choices |
 | Audio | Master listener volume and mute/unmute. More settings selects Settings; Back to volume returns to the same slider without changing its value. There are no separate music/voice/effect gains |
-| Back to Gallery | Visible but disabled in Gallery. Elsewhere, confirmation is required before SceneFader returns to Gallery |
+| My Visit | In the Gallery, review progress and the finished souvenir, choose Change mode, or use Enter now to go directly to the next guided stop |
+| Back to Gallery | In a painting, confirm to return to the Gallery with your mode and progress intact |
 | Settings | Shared Vincent subtitles on/off, menu size 85–115%, read-only English language |
 | Restart | Confirmation before SceneFader reloads the current scene. This does not clear app-session first-use completion |
 | Leave session | Confirmation before leaving the network room and quitting the player; in Editor, stops Play Mode |
@@ -46,8 +42,7 @@ or shared XR setup needs another menu instance.
 The panel opens 1.05 m ahead in VR (1.1 m on desktop), within the existing
 2 m controller UI ray. It opens upright even if the player tilts their head.
 Closing and reopening resets it to the new view centre. Opening it from the
-guide closes the diagram and returns to Controls. Closing Menu then resumes play; it does not revive a hidden guide. The diagram’s × returns to Controls when opened from Menu, or to the scene when opened from the Gallery sign.
-Back to Gallery keeps the original temple glyph and is dimmed in Gallery.
+guide closes the diagram and returns to Controls. Closing Menu then resumes play; it does not revive a hidden guide. The diagram’s × returns to Controls. The Back to Gallery entry in paintings keeps its original temple glyph.
 An open panel consumes scene input, including the closing click's frame.
 
 In Editor Play Mode, press M, then use the free mouse to click or drag.
@@ -61,7 +56,7 @@ Master gain uses `AudioListener.volume`, retaining the existing per-source
 music crossfades and speech ducking. Mute remembers the last audible gain.
 Changes are flushed when the menu closes or the app exits.
 
-`VanGoghCaption`, Starry Night's dialogue and Almond Studio's dialogue opt into `RespectSubtitlePreference`. The guide and task hints remain visible with subtitles off. The preference hides words without stopping voice, paging or speaking priority. Spoken captions remain after their audio ends until × is selected or another line replaces them. Short lines that fit are kept together at the existing text size. The shared panel's × dismisses the current answer through its remaining streamed parts; a new answer can show again. First-use dismissal is separate from completion. Controls → Show hidden panels restores dismissed eligible prompts/choices.
+`VanGoghCaption`, Starry Night's dialogue and Almond Studio's dialogue opt into `RespectSubtitlePreference`. The guide and task hints remain visible with subtitles off. The preference hides words without stopping voice, paging or speaking priority. Captions attached to Vincent stay for 1.5 seconds after speech and fade over 0.4 seconds. Use × to hide them sooner. Short lines that fit are kept together at the existing text size. The shared panel's × dismisses the current answer through its remaining streamed parts; a new answer can show again. First-use dismissal is separate from completion. Controls → Show hidden panels restores dismissed eligible prompts/choices.
 
 Menu size scales this panel, not every label in every scene. English is the
 only implemented language here; the menu does not offer a nonfunctional
@@ -299,8 +294,8 @@ or walking never repositions it. The rear has the same plain physical backing,
 without mirrored text or active front buttons. The same dialogue/hint face remains grabbable
 from behind so the player can turn the panel back toward themselves.
 
-Menu > Controls > **Bring dialogue here** places one spoken caption 1 m in
-front of the current view, 0.15 m below eye level, upright. It preserves the
+Menu > Controls > **Show last dialogue** restores Vincent’s last words above his head or above his Gallery portrait.
+An unbound reading panel opens 1 m forward and 0.15 m below eye level. It preserves the
 current sentence, page and voice playback and closes Menu. Active speech takes
 priority, otherwise the latest retained caption in the current scene is used.
 It can restore a dismissed answer, but never revives cleared text, another

@@ -120,6 +120,20 @@ namespace InnerFrame.Gallery.EditorTools.Tests
                 InputSystem.SetDeviceUsage(left, UnityEngine.InputSystem.CommonUsages.LeftHand);
                 yield return new WaitForSecondsRealtime(2f);
 
+                var firstArrival = new global::GalleryCardPlayCheck.FirstArrivalChoice();
+                float pickerDeadline = Time.realtimeSinceStartup + 20f;
+                while (!firstArrival.Ready())
+                {
+                    if (Time.realtimeSinceStartup >= pickerDeadline)
+                    {
+                        Check(false, "First Gallery picker did not open, select Explore Freely and release scene input");
+                        Finish();
+                        yield break;
+                    }
+                    yield return null;
+                }
+                Check(true, "First Gallery picker selected Explore Freely and released scene input");
+
                 bool extrasDone = false;
                 bool quick = Environment.GetCommandLineArgs().Contains("-gpQuick");   // one painting, near and far: for diagnosing
                 foreach (var key in quick ? new[] { "Bedroom" } : Keys)

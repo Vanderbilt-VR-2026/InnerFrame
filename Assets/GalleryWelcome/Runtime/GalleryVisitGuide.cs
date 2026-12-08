@@ -28,6 +28,15 @@ namespace InnerFrame.Gallery
         GalleryPainting[] paintings;
         ArtworkCiciActions[] cards;
         GalleryPainting target;
+        Transform portrait;
+        SpeechToProxy portraitVoice;
+        const string PortraitName = "SelfPortrait";
+        const float LookSeconds = 1.5f;
+        float looking;
+        bool metVincent;
+        public bool GuidingToPortrait => Destination == PortraitName;
+        Vector3 Centre => GuidingToPortrait ? portrait.position : target.Centre;
+        Vector3 Facing => GuidingToPortrait ? portrait.forward : target.transform.forward;
         WayfindingHint hint;
         Transform eyes;
         Vector3 lastPosition, lastStart;
@@ -57,7 +66,10 @@ namespace InnerFrame.Gallery
 
         static void Loaded(Scene scene, LoadSceneMode mode)
         {
-            if (mode != LoadSceneMode.Single || scene.name != PaintingNames.Gallery) return;
+            if (mode != LoadSceneMode.Single) return;
+            // An early entry through the frame or My Visit is an intentional shortcut.
+            if (scene.name == "PaintedBedroom") GalleryExperience.FinishPortrait();
+            if (scene.name != PaintingNames.Gallery) return;
             foreach (var guide in FindObjectsByType<GalleryVisitGuide>(FindObjectsSortMode.None))
                 if (guide.gameObject.scene == scene) return;
             var go = new GameObject("Gallery visitor guidance");
@@ -69,12 +81,19 @@ namespace InnerFrame.Gallery
         {
             paintings = FindObjectsByType<GalleryPainting>(FindObjectsSortMode.None);
             cards = FindObjectsByType<ArtworkCiciActions>(FindObjectsSortMode.None);
-            // The sign is positioned at runtime before the first physics step.
+            var slot = GameObject.Find("Slot_SelfPortrait");
+            var speaker = GameObject.Find("VanGogh_Portrait");
+            var anchor = slot != null ? slot : speaker;
+            if (anchor != null && anchor.scene == gameObject.scene) portrait = anchor.transform;
+            if (speaker != null && speaker.scene == gameObject.scene) portraitVoice = speaker.GetComponent<SpeechToProxy>();
             Physics.SyncTransforms();
             MapRoom();
             var shader = Resources.Load<Shader>("GalleryGildedTrail");
             if (shader != null)
             {
+                // Resolve native shader handles on Unity's main thread, never during type loading.
+                lengthId = Shader.PropertyToID("_PathMetres");
+                sweepId = Shader.PropertyToID("_Sweep");
                 ink = new Material(shader) { name = "Gallery gold leaf" };
                 mesh = new Mesh { name = "Painted brush trail" };
                 mesh.MarkDynamic();
@@ -96,12 +115,36 @@ namespace InnerFrame.Gallery
             HideTrail();
             reveal=0;
             target = null;
+            looking = 0f;
+            metVincent = false;
             Destination = GalleryExperience.Selected == GalleryExperience.Mode.Guided ? GalleryExperience.NextStop : null;
             if (Destination == null) return;
+            if (Destination == "PaintedBedroom" && !GalleryExperience.PortraitSeen &&
+                portrait != null && portrait.gameObject.activeInHierarchy)
+            {
+                Destination = PortraitName;
+                return;
+            }
             // The final stop is Window in the Studio. The adjacent blank reveal is never a shortcut.
             foreach (var p in paintings)
                 if (p != null && p.gameObject.scene == gameObject.scene && !p.blankUntilPainted &&
                     p.CanEnter && p.entrance.targetScene == Destination) { target = p; break; }
+        }
+
+        void VisitPortrait(Vector3 start)
+        {
+            if (portrait == null || !portrait.gameObject.activeInHierarchy) { Refresh(); return; }
+            Vector3 offset = Ground(portrait.position) - start;
+            bool nearby = offset.sqrMagnitude <= 1.95f * 1.95f;
+            // Use head direction on both desktop and Quest. A passer-by should not advance the trail.
+            bool watching = nearby && Vector3.Angle(eyes.forward, portrait.position - eyes.position) <= 36f;
+            bool speaking = portraitVoice != null && (portraitVoice.IsBusy ||
+                (portraitVoice.voice != null && portraitVoice.voice.isPlaying));
+            if (watching && speaking) metVincent = true;
+            looking = watching ? looking + Mathf.Min(.12f, Time.unscaledDeltaTime) : 0f;
+            if (speaking || (!metVincent && looking < LookSeconds)) return;
+            GalleryExperience.FinishPortrait();
+            Refresh();
         }
 
         void OnDisable()
@@ -131,9 +174,6 @@ namespace InnerFrame.Gallery
             if (PlayerMenu.ModalOpen || EntranceControllerGuide.IsOpen || SceneFader.IsFading) return true;
             var menu = GalleryPaintingMenu.Instance;
             if (menu != null && menu.IsOpen) return true;
-            var sign = GalleryWelcomeSign.Current;
-            if (sign != null && sign.CurrentPage == GalleryWelcomeSign.Page.Visit &&
-                (Ground(eyes.position) - Ground(sign.transform.position)).sqrMagnitude < 5.76f) return true;
             foreach (var card in cards) if (card != null && card.IsOpen) return true;
             return false;
         }
@@ -159,6 +199,7 @@ namespace InnerFrame.Gallery
             }
             if (eyes == null || Covered())
             {
+                looking = 0f;
                 HideTrail();
                 RegisterActivity();
                 if (hint != null && !hint.Gone) hint.Snap();
@@ -166,17 +207,19 @@ namespace InnerFrame.Gallery
             }
 
             var start = Ground(eyes.position);
-            bool near = target != null && (Ground(target.Centre) - start).sqrMagnitude <= 1.55f * 1.55f;
-            if (target == null || near || !target.isActiveAndEnabled || !target.CanEnter) HideTrail();
+            if (GuidingToPortrait) VisitPortrait(start);
+            bool valid = GuidingToPortrait || (target != null && target.isActiveAndEnabled && target.CanEnter);
+            bool near = valid && (Ground(Centre) - start).sqrMagnitude <= 1.55f * 1.55f;
+            if (!valid || near) HideTrail();
             else if (paint != null && (dirty || (lastStart - start).sqrMagnitude > .035f))
             {
                 lastStart = start;
                 if (dirty || !OnCourse(start))
                 {
                     dirty = false;
-                    var goal = Ground(target.Centre + target.transform.forward * ReadingDistance);
+                    var goal = Ground(Centre + Facing * (GuidingToPortrait ? 1.2f : ReadingDistance));
                     Plan(start, goal);
-                    if (route.Count < 2) Plan(start, Ground(target.Centre + target.transform.forward * 1.6f));
+                    if (route.Count < 2) Plan(start, Ground(Centre + Facing * 1.6f));
                     Draw();
                 }
             }
@@ -201,10 +244,7 @@ namespace InnerFrame.Gallery
         {
             if (Time.unscaledTime - idleSince < IdleDelay || (offered && !HintVisible)) return;
             if (offered && Time.unscaledTime - shownAt >= HintDuration) { hint.Visible = false; return; }
-            var sign = GalleryWelcomeSign.Current;
-            if ((sign != null && sign.CurrentPage != GalleryWelcomeSign.Page.Home && sign.CurrentPage != GalleryWelcomeSign.Page.Guided &&
-                 (Ground(eyes.position) - Ground(sign.transform.position)).sqrMagnitude < 5.76f) ||
-                (TutorialManager.Instance != null && TutorialManager.Instance.HasAvailablePrompt) ||
+            if ((TutorialManager.Instance != null && TutorialManager.Instance.HasAvailablePrompt) ||
                 WayfindingHint.InstructionBusy())
             {
                 RegisterActivity();
@@ -216,19 +256,22 @@ namespace InnerFrame.Gallery
             if (hint == null) hint = WayfindingHint.Create("A little direction", transform, 1.25f, true);
             if (hint == null) return;
             if (GalleryExperience.AllComplete)
-                hint.Show("Journey complete", "Open Souvenir on the welcome sign.");
+                hint.Show("Journey complete", "Open My Visit in the Menu to see your souvenir.");
             else if (!GalleryExperience.HasChosen)
-                hint.Show("Where to begin", "Choose Experience Mode on the welcome sign.");
+                hint.Show("Where to begin", "Choose Follow Vincent or Explore Freely.");
             else if (GalleryExperience.Selected == GalleryExperience.Mode.Free)
                 hint.Show("Explore freely", "Point at a painting, pull the trigger, then choose Enter.");
             else if (Destination == null)
-                hint.Show("Journey complete", "Return to the welcome sign to see your visit.");
+                hint.Show("Journey complete", "Open My Visit in the Menu.");
+            else if (GuidingToPortrait)
+                hint.Show("Meet Vincent", near ? "Look at his self-portrait to continue to The Bedroom." :
+                    "Follow the gold to Vincent’s self-portrait.");
             else if (target != null && near)
                 hint.Show(target.title, "Point at the painting, pull the trigger, then choose Enter.");
             else if (target != null && TrailVisible)
                 hint.Show(target.title, "Follow the golden brushstrokes.");
             else
-                hint.Show("Follow Vincent", "Choose Enter now on the welcome sign.");
+                hint.Show("Follow Vincent", "Open My Visit in the Menu and choose Enter now.");
             hint.FollowView(eyes);
             hint.Visible = true;
             shownAt = Time.unscaledTime;
@@ -241,7 +284,7 @@ namespace InnerFrame.Gallery
             dirty = true;
         }
 
-        // The Gallery is static. Use the solids of the actual scene, including the runtime lectern.
+        // Route around the permanent Gallery props. The floating menu has no footprint.
         // Only the nearest footprint matters on this single level, not the paintings or their invisible UI.
         void MapRoom()
         {
@@ -251,7 +294,6 @@ namespace InnerFrame.Gallery
                 var prop = GameObject.Find(name);
                 if (prop != null) AddSolid(prop);
             }
-            if (GalleryWelcomeSign.Current != null) AddSolid(GalleryWelcomeSign.Current.gameObject);
             // GalleryLayout's south wall has a single central arch. A visitor can also walk down its corridor.
             obstacles.Add(new Bounds(new Vector3(-2.7f, 0, 6.1f), new Vector3(4.4f, 2, .9f)));
             obstacles.Add(new Bounds(new Vector3( 2.7f, 0, 6.1f), new Vector3(4.4f, 2, .9f)));
@@ -348,18 +390,17 @@ namespace InnerFrame.Gallery
         public int SparkleCount => TrailVisible ? sparkleCount : 0;
         public float ShimmerTime => clock;
         public bool DestinationStarVisible => TrailVisible && reveal >= .999f && sparkleCount > 0;
-        static readonly int LengthId = Shader.PropertyToID("_PathMetres");
-        static readonly int SweepId = Shader.PropertyToID("_Sweep");
+        int lengthId, sweepId;
 
         void Animate(Vector3 start)
         {
             if (!TrailVisible) return;
             clock = (clock + Time.unscaledDeltaTime) % 600f;
             reveal = Mathf.Min(1, reveal + Mathf.Min(Time.unscaledDeltaTime, .12f) / 1.55f);
-            float remaining = Vector3.Distance(start, Ground(target.Centre));
+            float remaining = Vector3.Distance(start, Ground(Centre));
             float fade = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.55f, 2.35f, remaining));
-            ink.SetVector(SweepId, new Vector4(reveal, clock, travel, fade));
-            ink.SetFloat(LengthId,total);
+            ink.SetVector(sweepId, new Vector4(reveal, clock, travel, fade));
+            ink.SetFloat(lengthId,total);
         }
 
         // Retain the painted curve while walking along it. Only replan if the visitor strays.
@@ -522,6 +563,20 @@ namespace InnerFrame.Gallery
                 Spark(pt,Vector3.zero,.97f+t*.03f,1,.008f+Sample()*.013f,Sample());
             }
             Spark(end+Vector3.up*.19f,Vector3.zero,1,3,.235f,.43f);
+            // Carry the eye from the floor to the intended frame on the shared wall.
+            // The last glint stays below the canvas, never across the painted face.
+            if (GuidingToPortrait || Destination == "PaintedBedroom")
+            {
+                Vector3 lip = Ground(Centre) + Facing * .25f + Vector3.up * .96f;
+                for (int j = 1; j < 33; j++)
+                {
+                    float u = j / 33f;
+                    var pos = Vector3.Lerp(end + Vector3.up * .19f, lip, u);
+                    pos += Right(Facing) * (Mathf.Sin(6.28f * u) * .105f + (Sample() - .5f) * .07f);
+                    Spark(pos, Vector3.zero, .98f + .02f * u, 1, .009f + .014f * Sample(), Sample());
+                }
+                Spark(lip, Vector3.zero, 1, 3, .115f, .22f);
+            }
             mesh.Clear();
             mesh.SetVertices(vertices); mesh.SetUVs(0,coords); mesh.SetUVs(1,motion);
             mesh.SetTriangles(indices,0);

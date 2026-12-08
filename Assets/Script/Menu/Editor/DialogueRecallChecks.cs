@@ -35,7 +35,7 @@ public static class DialogueRecallChecks
         void Check(bool ok, string description) => notes.Add((ok ? "PASS " : "FAIL ") + description);
         var original = SceneManager.GetActiveScene();
         Scene fixture = default, elsewhere = default;
-        string temporaryScene = "Assets/Editor/DialogueRecallFixture_" + Guid.NewGuid().ToString("N") + ".unity";
+        string temporaryScene = "Assets/Script/Menu/Editor/DialogueRecallFixture_" + Guid.NewGuid().ToString("N") + ".unity";
         var created = new List<VG_DialogueUI>();
         VG_DialogueSettings style = null;
         AudioClip clip = null;
@@ -57,14 +57,17 @@ public static class DialogueRecallChecks
             style = Object.Instantiate(source.dialogue.settings);
             PlayerMenuPreferences.Subtitles = true;
 
-            VG_DialogueUI Make(string name, bool spoken = true)
+            VG_DialogueUI Make(string name, bool spoken = true, Transform speakerAnchor = null)
             {
                 var view = Object.Instantiate(source.dialogue);
                 view.name = name; view.settings = style; view.autoStep = false;
-                view.RespectSubtitlePreference = spoken; view.Head = eye.transform;
+                view.RespectSubtitlePreference = spoken;
+                if (speakerAnchor != null) view.BindSpeaker(speakerAnchor, .2f);
+                view.Head = eye.transform;
                 // MonoBehaviour lifecycle is not automatically stepped in these Edit Mode fixtures.
                 // Register through its actual lifecycle callback, never a fabricated native input event.
-                if (!VG_DialogueUI.ActiveViews.Contains(view)) view.SendMessage("OnEnable", SendMessageOptions.RequireReceiver);
+                if (!VG_DialogueUI.ActiveViews.Contains(view))
+                    typeof(VG_DialogueUI).GetMethod("OnEnable", Private).Invoke(view, null);
                 created.Add(view); return view;
             }
             void DeactivateAll() { foreach (var view in created) if (view != null) view.gameObject.SetActive(false); }
@@ -188,6 +191,76 @@ public static class DialogueRecallChecks
                 Object.DestroyImmediate(menu.gameObject); Object.DestroyImmediate(panel.gameObject);
             }
             else notes.Add("SKIP Menu API fixture: an existing menu/guide/transition owns the current interface; native runner covers integration separately.");
+            // Vincent's overhead style uses the same production words, independent hint and close action.
+            // Exercise the pose and timers in small simulated frames, without a native input/voice claim.
+            DeactivateAll();
+            eye.transform.SetPositionAndRotation(new Vector3(0, 1.6f, 0), Quaternion.identity);
+            var head = new GameObject("Moving Vincent head").transform;
+            head.position = new Vector3(0f, 1.75f, 3f);
+            var overhead = Make("Vincent overhead", speakerAnchor: head);
+            overhead.SetHint("Interact", "Hold {B} to talk");
+            overhead.Say("Vincent", "What do you notice about this room?", null);
+            void Frames(int count)
+            {
+                for (int i = 0; i < count; i++) overhead.Step(.05f);
+            }
+            Frames(12);
+            var plate = Panel(overhead);
+            var group = plate.GetComponentInParent<CanvasGroup>();
+            var surface = plate.GetComponent<VG_PanelInteraction>();
+            var caption = plate.GetComponentInParent<VG_DialogueBox>();
+            var background = plate.GetComponent<Image>();
+            Check(background.sprite != null && background.sprite != overhead.box &&
+                caption.Labels.All(label => label.alignment == TextAnchor.UpperCenter) &&
+                !caption.transform.Find("NameTab").gameObject.activeSelf,
+                "the overhead style uses its own plate and centred words without a separate name tab");
+            Vector3 Bottom() => plate.TransformPoint(new Vector3(plate.rect.center.x, plate.rect.yMin, 0f));
+            bool AboveHead()
+            {
+                var bottom = eye.WorldToViewportPoint(Bottom());
+                var speaker = eye.WorldToViewportPoint(head.position);
+                return bottom.z > 0 && bottom.y > speaker.y && Mathf.Abs(bottom.x - speaker.x) < .015f;
+            }
+            Check(overhead.SpeakerAnchor == head && overhead.FollowingSpeaker && overhead.SpokenWordsVisible &&
+                AboveHead(), "the caption clears Vincent's head at a distance");
+            var firstBottom = Bottom();
+            head.position += new Vector3(.5f, .1f, 0f);
+            eye.transform.position += new Vector3(-.2f, 0f, 0f);
+            Frames(12);
+            Check(AboveHead() && Vector3.Distance(firstBottom, Bottom()) > .05f,
+                "the caption follows the speaker's head as Vincent and the viewer move");
+            var close = surface.CloseButton;
+            Check(close != null && close.isActiveAndEnabled && close.IsInteractable() && close.targetGraphic.raycastTarget &&
+                close.GetComponentsInChildren<Text>().Any(t => t.text == "×") &&
+                ((RectTransform)close.transform).anchorMax == Vector2.one,
+                "the upper-right × has a visible symbol and enabled UI target");
+            close.onClick.Invoke();
+            Frames(2);
+            Check(overhead.WordsDismissed && !overhead.SpokenWordsVisible && overhead.IsSpeaking && overhead.HintVisible,
+                "closing the caption leaves speech and its separate instruction running");
+            overhead.Say("Vincent", "A later segment of this answer.", null, true);
+            Frames(8);
+            Check(overhead.WordsDismissed && !overhead.SpokenWordsVisible && overhead.HintVisible,
+                "a streamed continuation cannot reopen an answer closed with ×");
+            overhead.EndSpeech();
+            overhead.Say("Vincent", "A new answer.", null);
+            Frames(10);
+            Check(!overhead.WordsDismissed && overhead.SpokenWordsVisible && overhead.FollowingSpeaker,
+                "a fresh answer reopens above Vincent");
+            overhead.EndSpeech();
+            Frames(29);
+            Check(!overhead.IsSpeaking && overhead.SpokenWordsVisible && group.alpha > .99f,
+                "the last line remains fully readable 1.45 seconds after EndSpeech");
+            Frames(5);
+            Check(group.alpha > 0f && group.alpha < 1f, "at 1.70 seconds the overhead line is fading");
+            Frames(5);
+            Check(!overhead.SpokenWordsVisible && overhead.HasRecallableSpokenWords && overhead.HintVisible,
+                "by 1.95 seconds only the spoken line has faded and remains available for recall");
+            Check(VG_DialogueUI.RecallCurrentScene(eye.transform) == 1 && overhead.SpokenWordsVisible && overhead.FollowingSpeaker && AboveHead(),
+                "recalling a timed-out line restores it over Vincent");
+            overhead.Say("Vincent", "A new line after recall.", null);
+            Frames(10);
+            Check(overhead.FollowingSpeaker && AboveHead(), "new speech resumes head tracking after recall");
             Check(Mathf.Approximately(AudioListener.volume, master), "recall checks preserve the existing master volume");
         }
         catch (Exception error) { notes.Add("FAIL " + error); }
@@ -195,6 +268,9 @@ public static class DialogueRecallChecks
         {
             PlayerMenuPreferences.Subtitles = subtitles;
             if (hadSubtitleKey) PlayerPrefs.SetInt(SubtitleKey, subtitleValue); else PlayerPrefs.DeleteKey(SubtitleKey);
+            // Balance the explicit Edit Mode registration even when a fixture failed early.
+            foreach (var view in created)
+                if (view != null) typeof(VG_DialogueUI).GetMethod("OnDisable", Private).Invoke(view, null);
             if (original.IsValid() && original.isLoaded) SceneManager.SetActiveScene(original);
             if (elsewhere.IsValid() && elsewhere.isLoaded) EditorSceneManager.CloseScene(elsewhere, true);
             if (fixture.IsValid() && fixture.isLoaded) EditorSceneManager.CloseScene(fixture, true);

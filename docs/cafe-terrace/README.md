@@ -1,4 +1,8 @@
-# Café Terrace at Night (environment, first pass)
+# Café Terrace at Night
+
+The Gallery painting menu and the Bedroom's Follow Vincent exit both lead to this scene. See [Meeting Vincent](vincent.md) for the controls, painting sources, test record and handoff to #218 and #217.
+
+## Environment baseline (November 11)
 
 ## Café crowd in Play Mode (December 2)
 
@@ -68,8 +72,7 @@ tuned to this scene's target image; more stars than hers, as in the painting.
 
 The rig is 0.8, as in every scene. The set is modelled in real metres and scaled 0.9 at runtime
 (`CT_Layout.worldScale`), so it feels 1.125× real size: chosen on a Quest 3 on 2026-11-11 (at 0.8, which is 1:1 and
-what the Bedroom uses today, it felt a little small). Both numbers are in the layout only. Vincent, when he is added,
-has to be scaled by the same 0.9 / 0.8.
+what the Bedroom uses today, it felt a little small). Both numbers come from the layout. The standing Vincent uses their ratio, 0.9 / 0.8.
 
 ## Hooks for the rest of the journey
 
@@ -80,10 +83,9 @@ has to be scaled by the same 0.9 / 0.8.
 
 ### Leaving the café (#217)
 
-Point at **Finish visiting the café** beside the easel and pull the trigger. Arriving via Bedroom’s **Follow Vincent**
-offers **Follow Vincent** and **Back to the Gallery**. Follow sends Vincent down the street and past the carriage.
+Point at **Finish visiting the café** beside the easel and pull the trigger. In guided mode or after following Vincent from the Bedroom, choose **Follow Vincent** or **Back to the Gallery**. Follow sends Vincent down the street and past the carriage.
 You can move or stay by the easel. When he arrives, the gold rises and the story order selects The Starry Night.
-Entering Café from its Gallery painting or opening Café directly in the Editor offers **Back to the Gallery**.
+Entering Café from the Gallery in **Explore Freely** or opening Café directly in the Editor offers **Back to the Gallery**.
 
 The Café checks the departure scene while the incoming fade is active, even if the gold has timed out.
 A failed Gallery departure reopens the same choice card if the player is still in the café. The player
@@ -117,7 +119,7 @@ Physical aiming, route clearance and the appearance of the transition need a hea
 
 1. From Bedroom, finish the portrait and follow Vincent into Café. Walk to the carriage and back to the easel. Exploring should leave you in Café until you explicitly finish.
 2. At the easel, aim at **Finish visiting the café**, pull twice, and choose **Follow Vincent**. Look for one actor walking past the carriage. Walk a few steps, then stand still. Check movement remains yours, the easel stays put, and the gold reveals The Starry Night once.
-3. Repeat the Bedroom arrival and choose **Back to the Gallery**. Enter Café again from the Gallery painting. Finish and check the only answer returns you to the Gallery once. Repeat with the player menu open and closed to check it takes priority.
+3. Repeat the Bedroom arrival and choose **Back to the Gallery**. In **Menu → My Visit → Change mode**, choose **Explore Freely** and enter Café again from the Gallery painting. Finish and check the only answer returns you to the Gallery once. Repeat with the player menu open and closed to check it takes priority.
 
 ## Counts (Editor, edit mode, 2026-11-11)
 
@@ -135,5 +137,5 @@ and the carriage are not in yet. Draw calls in a frame and frame rate on a heads
 ## Headset tests wanted
 
 1. Does it hold 72 fps standing by the terrace and looking down the street?
-2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.8)?
+2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.9)?
 3. Can you walk and teleport onto the terrace and along the street to its end without getting stuck?

@@ -14,9 +14,8 @@ namespace InnerFrame.StarryNight.EditorTools
     /// <summary>
     /// The Starry Night's dialogue box and hint (the shared VG_DialogueUI with VG_Dialogue_StarryNight), checked in edit
     /// mode in the scene's own world: every line's pages fit in three lines; every hint (each state's title and line,
-    /// 2026-11-10) fits: its plate, one line under its title, no wider than the box; where the box and the hint sit from the
-    /// seat (a level gaze and 25 degrees up); the follow stays fixed in the lower view after a single zero-delta
-    /// yaw/pitch/roll/translation update; the beam draws before the UI.
+    /// 2026-11-10) fits: its plate, one line under its title, no wider than the box. The words stay over
+    /// Vincent and face the viewer while the instruction remains fixed in the room. The beam draws before the UI.
     /// Batch: -executeMethod InnerFrame.StarryNight.EditorTools.SN_UICheck.RunBatch -snLog &lt;file&gt; (exit 0 = all passed).
     /// </summary>
     public static class SN_UICheck
@@ -41,10 +40,20 @@ namespace InnerFrame.StarryNight.EditorTools
             passes = failures = 0;
             var errors = new List<string>();
             Application.LogCallback onLog = (msg, stack, type) => { if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) errors.Add($"{type}: {msg}"); };
+            const string subtitleKey = "InnerFrame.PlayerMenu.Subtitles";
+            bool subtitles = PlayerMenuPreferences.Subtitles;
+            bool hadSubtitleKey = PlayerPrefs.HasKey(subtitleKey);
+            int savedValue = PlayerPrefs.GetInt(subtitleKey, 1);
             Application.logMessageReceived += onLog;
-            try { Checks(); }
+            try { PlayerMenuPreferences.Subtitles = true; Checks(); }
             catch (Exception e) { failures++; W("EXCEPTION: " + e); }
-            finally { Application.logMessageReceived -= onLog; }
+            finally
+            {
+                Application.logMessageReceived -= onLog;
+                PlayerMenuPreferences.Subtitles = subtitles;
+                if (hadSubtitleKey) PlayerPrefs.SetInt(subtitleKey, savedValue);
+                else PlayerPrefs.DeleteKey(subtitleKey);
+            }
             W($"Errors logged during the run: {errors.Count}");
             foreach (var e in errors) W("  " + e);
             if (errors.Count > 0) failures++;
@@ -88,7 +97,7 @@ namespace InnerFrame.StarryNight.EditorTools
                 // the pages exactly as Say makes them (VG_DialogueUI.Say: size, least = size, MostLines, no third size)
                 var paging = new VG_Paging(box.Labels, box.TextWidth, Color.white);
                 float clip = line.clip != null ? line.clip.length : 0f;
-                paging.Show(line.text, clip, size, size, VG_DialogueBox.MostLines, 0);
+                paging.Show(line.text, clip, size, size, VG_DialogueBox.MostLines, 0, ui.RespectSubtitlePreference);
                 W($"{line.id} ({line.text.Length} chars, clip {F(clip)} s) -> {paging.Pages.Count} page(s)");
                 foreach (var p in paging.Pages)
                 {
@@ -108,7 +117,7 @@ namespace InnerFrame.StarryNight.EditorTools
             Check(allFit && noShrink, $"all {game.voice.lines.lines.Length} lines: {pagesTotal} pages, each in at most {VG_DialogueBox.MostLines} lines at full size (the most: {worst})");
             ui.Clear();
             for (int k = 0; k < 2 * Hz; k++) ui.Step(1f / Hz);
-            Check(!ui.IsSpeaking, "Clear, then 2 s: the words are gone");
+            Check(!ui.IsSpeaking && !ui.SpokenWordsVisible, "Clear, then 2 s: the words are gone");
 
             // ------------------------------------------------------------------ every hint fits (2026-11-10)
             // VG_Hint sizes its plate to its title and its one line (no wrap), from the box's left edge (VG_DialogueBox.Above):
@@ -139,14 +148,28 @@ namespace InnerFrame.StarryNight.EditorTools
             ui.Say(SN_Voice.Speaker, game.voice.lines.Get("L04").text, game.voice.lines.Get("L04").clip);
             for (int k = 0; k < Hz; k++) ui.Step(1f / Hz);
             var follow = ui.GetComponentInChildren<VG_FollowGroup>(true);
-            var hint = ui.DisplayCanvas.GetComponentInChildren<VG_Hint>(true);
             Check(!ui.LockToView && ui.FollowHead && !follow.LockToView && ui.RespectSubtitlePreference,
                 "actual Starry Night UI anchors in the world and respects Vincent subtitles");
             var panel = (RectTransform)box.transform.Find("Panel");
-            head.rotation = Quaternion.identity; ui.Snap(); landscape.Render();
-            var fixedCorners = new Vector3[4]; panel.GetWorldCorners(fixedCorners);
-            var fixedRotation = panel.rotation;
-            Check(ViewportPoints(ui, eye).All(InView), "newly opened Starry Night dialogue fits the initial view");
+            var bone = game.vincentDriver != null ? game.vincentDriver.Head : null;
+            var anchor = bone != null ? bone : game.vincent;
+            Check(anchor != null && ui.SpeakerAnchor == anchor && ui.FollowingSpeaker && ui.SpokenWordsVisible,
+                "bound Starry Night subtitles are visible on Vincent's actual head or the stand-in");
+            Vector3 AboveVincent() => anchor.position + Vector3.up * (bone != null ? .29f : 1.8f);
+            bool OverSpeaker()
+            {
+                var bottom = panel.TransformPoint(new Vector3(panel.rect.center.x, panel.rect.yMin, 0f));
+                var expected = (AboveVincent() - head.position).normalized;
+                var actual = bottom - head.position;
+                return Vector3.Dot(actual.normalized, expected) > .99999f && Vector3.Dot(panel.forward, expected) > .99999f
+                    && actual.magnitude >= .939f && actual.magnitude <= 1.301f;
+            }
+            // A gaze along +Z may face away from Vincent. Check readability when looking at him.
+            head.LookAt(AboveVincent(), Vector3.up); ui.Snap(); landscape.Render();
+            var fixedCorners = new Vector3[4]; plate.GetWorldCorners(fixedCorners);
+            var points = ViewportPoints(ui, eye);
+            Check(OverSpeaker() && points.Length > 0 && points.All(InView),
+                "the caption and instruction fit when looking at Vincent from the seat");
             foreach (var pose in new[]
             {
                 ("yaw", L.SeatEye, Quaternion.Euler(0,95,0)),
@@ -156,9 +179,10 @@ namespace InnerFrame.StarryNight.EditorTools
             {
                 head.SetPositionAndRotation(pose.Item2,pose.Item3);
                 follow.Step(.3f); ui.Step(0f); landscape.Render();
-                var moved = new Vector3[4]; panel.GetWorldCorners(moved);
-                Check(moved.Select((p,i)=>Vector3.Distance(p,fixedCorners[i])).All(d=>d<.001f) && Quaternion.Angle(panel.rotation,fixedRotation)<.001f,
-                    pose.Item1 + ": actual Starry Night panel keeps world corners and orientation");
+                var moved = new Vector3[4]; plate.GetWorldCorners(moved);
+                Check(ui.FollowingSpeaker && OverSpeaker(), pose.Item1 + ": words stay over Vincent and face the viewer");
+                Check(ui.HintVisible && moved.Select((p,i)=>Vector3.Distance(p,fixedCorners[i])).All(d=>d<.001f),
+                    pose.Item1 + ": the independent instruction keeps its world corners");
             }
             head.SetPositionAndRotation(L.SeatEye,Quaternion.identity);
 

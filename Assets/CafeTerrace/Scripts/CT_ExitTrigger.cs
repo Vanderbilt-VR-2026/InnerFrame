@@ -16,7 +16,7 @@ namespace InnerFrame.CafeTerrace
 
         CT_Bootstrap cafe;
         SpeechToProxy talker;
-        Transform finishPlate;
+        Transform finishPlate, speakerFigure;
         bool guided, finished, reached;
 
         void Start()
@@ -25,13 +25,16 @@ namespace InnerFrame.CafeTerrace
             if (cafe == null || !transform.IsChildOf(cafe.World)) return;
 
             // Capture the actual departure once. The gold can time out while a slow Bedroom session is leaving.
-            guided = SceneFader.IsFading && SceneFader.Instance.DepartureScene == VG_BedroomExit.Scene;
+            // Follow Vincent mode also arrives from the Gallery sign's Begin: he leads on from here too.
+            guided = (SceneFader.IsFading && SceneFader.Instance.DepartureScene == VG_BedroomExit.Scene)
+                     || InnerFrame.Gallery.GalleryExperience.Selected == InnerFrame.Gallery.GalleryExperience.Mode.Guided;
             var order = VG_StoryOrder.Load();
             string next = order != null ? order.NextReady(gameObject.scene.name) : null;
 
             // #218 creates the scene-owned Vincent under the bootstrap in Awake. Use his Figure and leave the easel.
             talker = cafe.GetComponentInChildren<SpeechToProxy>();
             Transform figure = talker != null ? talker.transform.Find("Figure") : MakeFigure();
+            speakerFigure = figure;
             var animator = figure != null ? figure.GetComponentInChildren<Animator>() : null;
             if (animator == null || next == null) guided = false;
             if (guided)
@@ -131,6 +134,9 @@ namespace InnerFrame.CafeTerrace
                 ui = Instantiate(source, cafe.transform);
                 ui.autoStep = false;
             }
+            // The actor-only fallback has no SpeechToProxy to bind a caption for the written invitation.
+            if (ui.SpeakerAnchor == null && speakerFigure != null)
+                ui.BindVincent(speakerFigure, speakerFigure, 1.99f);
             string[] answers = guided ? new[] { VG_ExitFlow.Follow, VG_ExitFlow.Back } : new[] { VG_ExitFlow.Back };
             Flow.card = VG_ChoiceCard.Make(cafe.transform, ui, "Vincent",
                 guided ? "Shall we walk a little farther into the night?" : "Ready to return to the Gallery?", answers);

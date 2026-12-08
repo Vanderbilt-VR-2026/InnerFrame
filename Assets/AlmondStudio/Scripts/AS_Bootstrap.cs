@@ -317,6 +317,7 @@ namespace InnerFrame.AlmondStudio
             {
                 ui = Instantiate(uiPrefab, world).GetComponent<VG_DialogueUI>();
                 ui.RespectSubtitlePreference = true;
+                ui.BindVincent(vincentBody, vincentBody, 1.88f);
                 ui.name = "AS_UI";
                 ui.settings = uiSettings;
             }
@@ -337,7 +338,6 @@ namespace InnerFrame.AlmondStudio
             Game.letterInHand = handLetter;
             Game.letterView = AS_LetterView.Make(world, letterSheet != null ? letterSheet.GetTexture("_BaseMap") : null, ui != null ? ui.font : null);
             Game.endPainting = EndPainting(world);
-            Game.epilogue = AS_EpilogueView.Make(world, almondBlossom != null ? almondBlossom.GetTexture("_BaseMap") : null, ui != null ? ui.font : null, AlmondBlossomAspect);
         }
 
         /// <summary>A painted casement: one picture (panes cut out) on a leaf that swings on its hinge, with the same grab

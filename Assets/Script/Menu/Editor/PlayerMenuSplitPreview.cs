@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using InnerFrame.Gallery;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -101,6 +102,11 @@ public static class PlayerMenuSplitPreview
         }
         if (PlayerMenu.Instance == null || Camera.main == null) return;
         if (SceneFader.IsFading || (checkInput && Time.timeSinceLevelLoad < 2f)) return;
+        if (!GalleryExperience.HasChosen)
+        {
+            var picker = Object.FindAnyObjectByType<PlayerMenuPanel>();
+            if (picker == null || !picker.IsGalleryModePicker) return;
+        }
         SessionState.EraseString(PendingKey);
         if (checkInput)
         {
@@ -152,6 +158,20 @@ public static class PlayerMenuSplitPreview
                 "Gallery does not spawn persistent corner shortcuts");
             Check(Object.FindObjectsByType<MenuWristTag>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length == 0,
                 "Gallery does not spawn a wrist menu");
+            if (!GalleryExperience.HasChosen)
+            {
+                Check(Open() && Panel().IsGalleryModePicker && PlayerMenu.ModalOpen,
+                    "first Gallery arrival opens the mode picker before scene interaction");
+                Check(!NamedButton(Panel(), "Close").gameObject.activeInHierarchy &&
+                    NamedButton(Panel(), "Follow Vincent").isActiveAndEnabled &&
+                    NamedButton(Panel(), "Explore Freely").isActiveAndEnabled,
+                    "first arrival offers both modes without a dismiss or confirmation step");
+                Click(left.menu);
+                Check(Open() && Panel().IsGalleryModePicker, "Menu recentres an unanswered mode picker");
+                NamedButton(Panel(), "Explore Freely").onClick.Invoke();
+                Check(!Open() && GalleryExperience.HasChosen && GalleryExperience.Selected == GalleryExperience.Mode.Free,
+                    "Explore Freely immediately enters the Gallery");
+            }
             if (Open()) Panel().Hide();
             var guide = InnerFrame.Tutorial.EntranceControllerGuide.Current;
             Click(left.menu);
@@ -160,7 +180,15 @@ public static class PlayerMenuSplitPreview
             Check(PlayerMenu.ModalOpen && PlayerMenu.MenuOpen, "opened menu blocks scene interaction");
             if (guide != null)
                 Check(!InnerFrame.Tutorial.EntranceControllerGuide.IsOpen, "Menu closes the controller diagram without keeping a suspended modal");
+            NamedButton(Panel(), "My Visit").onClick.Invoke();
+            Check(Panel().CurrentPage == PlayerMenuPage.Gallery && !Panel().IsConfirmationPage,
+                "in Gallery the visit page replaces Back to Gallery");
+            NamedButton(Panel(), "Change mode").onClick.Invoke();
+            Check(Panel().IsGalleryModePicker && NamedButton(Panel(), "Close").isActiveAndEnabled,
+                "returning visitors can close the mode picker without changing their choice");
+            var previous = GalleryExperience.Selected;
             NamedButton(Panel(), "Close").onClick.Invoke();
+            Check(GalleryExperience.Selected == previous, "closing the picker retains the selected mode");
             Check(!Open(), "close cross closes the real menu");
             Check(!InnerFrame.Tutorial.EntranceControllerGuide.IsOpen && !PlayerMenu.ModalOpen, "menu close leaves no hidden controller guide modal");
             Click(left.menu);
@@ -376,8 +404,8 @@ public static class PlayerMenuSplitPreview
                 "Back to volume restores the live slider without changing volume or closing Menu");
             panel.ShowInFrontOf(camera.transform, null);
             var gallery = NamedButton(panel, "Nav Gallery");
-            Check(!panel.GalleryAvailable && panel.ShownBackLabel == null, "Gallery context has no actionable return destination");
-            Check(gallery != null && gallery.gameObject.activeInHierarchy && !gallery.interactable, "Gallery entry remains visible but disabled at home");
+            Check(!panel.GalleryAvailable && panel.ShownBackLabel == null, "non-Gallery fixture with no return destination hides its return label");
+            Check(gallery != null && gallery.gameObject.activeInHierarchy && !gallery.interactable, "a scene without a return destination outside Gallery disables Back to Gallery");
             var before = panel.CurrentPage; panel.SelectPage(PlayerMenuPage.Gallery);
             Check(!panel.IsConfirmationPage && panel.CurrentPage == before, "unavailable Gallery cannot open confirmation");
             if (shots != null) { SetLayer(panel.transform, FixtureLayer); Shot(camera, Path.Combine(shots, "gallery-disabled.png")); }

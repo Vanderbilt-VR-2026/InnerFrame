@@ -115,8 +115,13 @@ namespace InnerFrame.Entrance
                 yield return null;
                 Check(!Tutorial.EntranceControllerGuide.IsOpen,
                     "Gallery arrival leaves the manual controller diagram closed");
-                Check(InnerFrame.Gallery.GalleryWelcomeSign.Current != null,
-                    "Gallery arrival provides the fixed physical instruction sign");
+                limit = Time.realtimeSinceStartup + 6f;
+                while (!InnerFrame.Gallery.GalleryExperience.HasChosen && !PlayerMenu.ModalOpen &&
+                       Time.realtimeSinceStartup < limit) yield return null;
+                var picker = UnityEngine.Object.FindAnyObjectByType<PlayerMenuPanel>();
+                Check(InnerFrame.Gallery.GalleryWelcomeSign.Current == null &&
+                    (InnerFrame.Gallery.GalleryExperience.HasChosen || (picker != null && picker.IsGalleryModePicker)),
+                    "Gallery presents the mode picker on first arrival without a wooden sign");
             }
             Finish(true, "Both Entrance routes rendered opaque gold in front and reverse views, then revealed Gallery.");
         }

@@ -10,6 +10,9 @@ namespace InnerFrame.Gallery
     {
         public enum Mode { Free, Guided }
         public static Mode Selected { get; private set; }
+        // The portrait is an optional introduction, never a fifth scene or a completed activity.
+        public static bool PortraitSeen { get; private set; }
+        internal static void FinishPortrait() => PortraitSeen = true;
         public static bool HasChosen { get; private set; }
         public static event Action Changed;
         // Only four stops. First completion order also gives the visitor's actual itinerary.
@@ -30,9 +33,21 @@ namespace InnerFrame.Gallery
         public static bool AllComplete => CompletedCount > 0 && CompletedCount == StopCount && NextStop == null;
         public static int PaintedBlossoms { get; private set; }
         public static bool OffersGuidedExit => !HasChosen || Selected == Mode.Guided;
+        /// <summary>The ending film has played by itself at the end of Almond Studio this session (Follow Vincent, or no
+        /// mode chosen). Watching it from the Gallery's "Watch Vincent's story" doesn't count.</summary>
+        public static bool EndingFilmSeen { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset() { Selected = Mode.Free; HasChosen = false; completed.Clear(); PaintedBlossoms = 0; Changed = null; }
+        static void Reset()
+        {
+            Selected = Mode.Free;
+            HasChosen = false;
+            PortraitSeen = false;
+            EndingFilmSeen = false;
+            completed.Clear();
+            PaintedBlossoms = 0;
+            Changed = null;
+        }
 
         public static void Select(Mode mode) { Selected = mode; HasChosen = true; Changed?.Invoke(); }
         public static bool IsComplete(string scene) => completed.Contains(scene);

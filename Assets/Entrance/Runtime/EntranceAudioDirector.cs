@@ -24,6 +24,7 @@ namespace InnerFrame.Entrance
         VG_DialogueUI[] dialogueViews = System.Array.Empty<VG_DialogueUI>();
         float voiceHoldUntil;
         public float VoiceMusicGain { get; private set; } = 1f;
+        float filmGain = 1f;
         public int ClickCount { get; private set; }
         public string CurrentCue { get; private set; }
         public bool HandwritingPlaying => handwriting != null && handwriting.isPlaying;
@@ -255,7 +256,9 @@ namespace InnerFrame.Entrance
             float seconds = target < VoiceMusicGain ? .08f : 1.2f;
             VoiceMusicGain = Mathf.MoveTowards(VoiceMusicGain, target, (1f - SpeechMusicLevel) * Time.unscaledDeltaTime / seconds);
             duck = Mathf.MoveTowards(duck, HandwritingPlaying ? .75f : 1f, Time.unscaledDeltaTime * 2f);
-            for (int i = 0; i < 2; i++) music[i].volume = weights[i] * duck * VoiceMusicGain;
+            // the ending film brings its own music: the scene's goes quiet under it and comes back after
+            filmGain = Mathf.MoveTowards(filmGain, VG_EndingFilm.Playing ? 0f : 1f, Time.unscaledDeltaTime / 1.2f);
+            for (int i = 0; i < 2; i++) music[i].volume = weights[i] * duck * VoiceMusicGain * filmGain;
         }
         void OnDestroy()
         {

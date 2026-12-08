@@ -397,24 +397,23 @@ namespace InnerFrame.StarryNight.EditorTools
                 w.Walk(new Vector3(1.3f, 0f, -1.1f));
                 w.Walk(w.L.playerSeat, .95f);
                 w.Step(15f);
-                Check(game.State == SN_State.Lantern && !game.voice.Busy && !ui.IsSpeaking && CaptionShown(ui),
-                    "After the real arrival lines finish, speech/queue are idle while the final subtitle stays readable");
-                var anchor = PoseOf(ui.DisplayCanvas.transform);
+                Check(game.State == SN_State.Lantern && !game.voice.Busy && !ui.IsSpeaking && ui.SpeakerAnchor != null,
+                    "The real Starry arrival finishes with a bound Vincent and an idle voice queue");
                 w.head.rotation = Quaternion.Euler(18, 70, 25);
-                w.Step(30f);
-                Check(CaptionShown(ui) && !ui.IsSpeaking && Same(ui.DisplayCanvas.transform, anchor),
-                    "Retained subtitle has no timeout and stays at its world anchor while the head turns");
+                w.Step(3f);
+                Check(!CaptionShown(ui) && !ui.IsSpeaking && ui.HasRecallableSpokenWords,
+                    "The last line fades after the arrival dialogue and stays available for recall");
                 Check(game.vincentDriver == null || !game.vincentDriver.Talking,
-                    "Retained words do not keep Vincent's talking animation active");
+                    "Timed-out words do not keep Vincent's talking animation active");
+                game.voice.Say("L02"); w.Step(.2f);
+                Check(CaptionShown(ui) && ui.IsSpeaking && ui.FollowingSpeaker,
+                    "The next actual line opens above Vincent");
                 ui.DismissWords(); ui.Step(.3f);
-                Check(!CaptionShown(ui) && !game.voice.Busy && !ui.IsSpeaking,
-                    "Closing a completed caption hides it without changing story progress or starting speech");
-                game.voice.Say("L02"); w.Step(.1f);
-                Check(CaptionShown(ui) && ui.IsSpeaking && !ui.WordsDismissed,
-                    "The next actual line replaces the dismissed caption and opens its words");
+                Check(!CaptionShown(ui) && game.voice.Busy && ui.IsSpeaking && game.State == SN_State.Lantern,
+                    "Closing the active caption hides it without stopping speech or changing story progress");
                 w.Step(8f);
-                Check(!game.voice.Busy && !ui.IsSpeaking && CaptionShown(ui),
-                    "Reading a retained caption does not hold the voice queue busy");
+                Check(!game.voice.Busy && !ui.IsSpeaking && !CaptionShown(ui),
+                    "A dismissed caption stays closed after the line finishes");
 
                 // Direct conversation UI shares this same box with the story. Idle must end its own utterance before
                 // the conversation callback resumes a story line, and must remove transient recording/error hints.
@@ -446,7 +445,7 @@ namespace InnerFrame.StarryNight.EditorTools
                 Object.DestroyImmediate(talker.gameObject);
 
                 ui.EndSpeech(); ui.Step(30f);
-                Check(CaptionShown(ui) && !ui.IsSpeaking, "Subtitle retention also works without an audio clip");
+                Check(!CaptionShown(ui) && !ui.IsSpeaking && ui.HasRecallableSpokenWords, "Clipless speech also fades and remains recallable");
                 var paging = (VG_Paging)typeof(VG_DialogueUI).GetField("paging",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ui);
                 var box = ui.LayoutRoot.GetComponentInChildren<VG_DialogueBox>(true);
@@ -458,9 +457,12 @@ namespace InnerFrame.StarryNight.EditorTools
                     Check(paging.Pages.Count == 1 && paging.Pages[0].text == line.text &&
                         paging.Pages[0].size == expectedSize && paging.Pages[0].lines <= VG_DialogueBox.MostLines,
                         id + " fits its complete short instruction on one page without shrinking the font or increasing line limits");
-                    ui.EndSpeech(); ui.Step(30f);
+                    ui.EndSpeech(); ui.Step(1.4f);
                     Check(CaptionShown(ui) && Normalize(VisibleCaption(ui)) == Normalize(line.text),
-                        id + " retains the whole instruction after speech, including its first sentence");
+                        id + " keeps the full line visible during the reading interval");
+                    for (int frame = 0; frame < 12; frame++) ui.Step(.05f);
+                    Check(!CaptionShown(ui) && ui.HasRecallableSpokenWords,
+                        id + " fades by two seconds after speech without erasing the line");
                 }
                 string longer = string.Join(" ", game.voice.lines.lines.Select(l => l.text));
                 ui.Say("Vincent", longer, null);

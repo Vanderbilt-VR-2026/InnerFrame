@@ -32,6 +32,7 @@ using Object = UnityEngine.Object;
 public static class GalleryWelcomeChecks
 {
     const string Pending = "InnerFrame.GalleryWelcome.Check", Record = "InnerFrame.GalleryWelcome.Record", Out = "Logs/GalleryWelcome";
+    const string PreviewOutput = "InnerFrame.GalleryWelcome.PreviewOutput";
     const string NativePending = "InnerFrame.GalleryWelcome.NativeCheck";
     const string NativeDialogue = "InnerFrame.GalleryWelcome.NativeDialogue";
     const string NativeMenuFlow = "InnerFrame.GalleryWelcome.NativeMenuFlow";
@@ -42,6 +43,11 @@ public static class GalleryWelcomeChecks
     {
         EditorApplication.playModeStateChanged += state =>
         {
+            if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                SessionState.EraseString(PreviewOutput);
+                SessionState.SetBool(Pending, false);
+            }
             if (state == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(NativePending, false))
             {
                 var runner = new GameObject("Native controller checks (temporary)").AddComponent<NativeRunner>();
@@ -58,17 +64,38 @@ public static class GalleryWelcomeChecks
     }
     [MenuItem("InnerFrame/Gallery Welcome/Test in Play Mode")]
     public static void RunPlay() => StartPlay(false);
-    static void StartPlay(bool recording)
+    [MenuItem("InnerFrame/Gallery Welcome/Capture Gallery and Vincent")]
+    public static void RunModePreviewInteractive()
+    {
+        var folder = Path.GetFullPath(Path.Combine(Out, "Preview-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")));
+        StartPlay(false, folder);
+    }
+    [MenuItem("InnerFrame/Gallery Welcome/Check Vincent in every scene")]
+    public static void RunAllSpeakers() => StartPlay(false, Path.GetFullPath(Path.Combine(Out, "Speakers-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"))));
+    static void StartPlay(bool recording, string previewPath = null)
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play Mode before this check.");
         SessionState.SetBool(Record, false);
-        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-        SessionState.SetBool(Record, recording);
-        SessionState.SetBool(Pending, true);
+        if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        SessionState.EraseString(PreviewOutput);
         EditorSceneManager.OpenScene(GalleryWelcomeSetup.Gallery);
+        if (!string.IsNullOrEmpty(previewPath))
+        {
+            Directory.CreateDirectory(previewPath);
+            SessionState.SetString(PreviewOutput, previewPath);
+        }
+        SessionState.SetBool(Record, recording);
+        SessionState.SetBool(NativePending, false);
+        SessionState.SetBool(Pending, true);
         EditorApplication.EnterPlaymode();
     }
     public static void RunBatch() => RunPlay();
+    public static void RunModePreviewBatch()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("IF_GOLD_OUT")))
+            throw new InvalidOperationException("Missing preview output directory.");
+        StartPlay(false, Path.GetFullPath(Environment.GetEnvironmentVariable("IF_GOLD_OUT")));
+    }
     [MenuItem("InnerFrame/Gallery Welcome/Test native controller from arrival")]
     public static void RunNativeBatch()
         => BeginNative(false);
@@ -94,7 +121,6 @@ public static class GalleryWelcomeChecks
     {
         try
         {
-            GalleryWelcomeSetup.Build();
             if (!RunRegressions()) { EditorApplication.Exit(1); return; }
             RunPlay();
         }
@@ -124,20 +150,6 @@ public static class GalleryWelcomeChecks
         EditorSceneManager.OpenScene(GalleryWelcomeSetup.Gallery);
         return results.All(s => s.StartsWith("PASS "));
     }
-    sealed class TestHand : IUIInteractor
-    {
-        public XRUIInputModule module;
-        public Vector3 start, aim;
-        public bool pressed;
-        public void UpdateUIModel(ref TrackedDeviceModel model)
-        {
-            model.position = start; model.orientation = Quaternion.LookRotation(aim - start);
-            model.select = pressed; model.raycastLayerMask = Physics.DefaultRaycastLayers;
-            model.raycastPoints.Clear(); model.raycastPoints.Add(start);
-            model.raycastPoints.Add(aim + (aim-start).normalized * .2f);
-        }
-        public bool TryGetUIModel(out TrackedDeviceModel model) => module.GetTrackedDeviceModel(this, out model);
-    }
     /// <summary>Real scene NearFarInteractor, original 2 m range and trigger action.
     /// No artificial IUIInteractor, manual EventSystem registration, or input preparation call.</summary>
     public class NativeRunner : MonoBehaviour
@@ -154,7 +166,6 @@ public static class GalleryWelcomeChecks
         NearFarInteractor hand;
         NearFarInteractor leftHand;
         XRUIInputModule observedModule;
-        GalleryWelcomeSign sign;
         DesktopTestRig desktop;
         InputSettings settings;
         InputSettings.BackgroundBehavior oldBackground;
@@ -229,67 +240,44 @@ public static class GalleryWelcomeChecks
             var spawn = GameObject.Find("Spawn_Point").transform;
             Check(Vector3.Distance(Vector3.ProjectOnPlane(origin.transform.position - spawn.position, Vector3.up), Vector3.zero) < .05f,
                 "Actual scene XR Origin starts at Gallery Spawn_Point");
-            // Editor-only DesktopTestRig has already swapped cameras. Re-run the normal sign
-            // bootstrap once the real scene XR Origin is active, matching the headset startup.
-            // This does not register an interactor or repair/pre-enable the UI input module.
-            if (GalleryWelcomeSign.Current != null) Object.DestroyImmediate(GalleryWelcomeSign.Current.gameObject);
-            typeof(GalleryWelcomeSign).GetMethod("Loaded", BindingFlags.Static | BindingFlags.NonPublic)
-                .Invoke(null, new object[] { SceneManager.GetActiveScene(), LoadSceneMode.Single });
-            sign = GalleryWelcomeSign.Current;
             var eye = origin.transform.position + Vector3.up * (1.6f * origin.transform.lossyScale.y);
-            SetEye(eye, Quaternion.LookRotation(sign.Content.position - eye, Vector3.up));
+            SetEye(eye, origin.transform.rotation);
             SetHand(eye + origin.transform.right * .18f - Vector3.up * .25f + origin.transform.forward * .15f,
-                Quaternion.LookRotation(sign.ControlsButton.transform.position - eye, Vector3.up));
+                origin.transform.rotation);
             push = true;
             yield return Settle(.6f);
+            // The fixture swaps out the Editor camera. Reopen on the simulated headset using the standard UI path.
+            PlayerMenu.Instance.OpenGalleryModes();
+            yield return Settle(.3f);
+            var panel = Object.FindAnyObjectByType<PlayerMenuPanel>();
             var curve = hand.farInteractionCaster as CurveInteractionCaster;
             Check(curve != null && Mathf.Approximately(curve.castDistance, 2f), "Original Gallery NearFar range remains 2 m");
             Check(hand.TryGetUIModel(out _) && EventSystem.current.currentInputModule is XRUIInputModule module && module.enableXRInput,
-                "Normal sign bootstrap registers the existing scene NearFar UI input without test-side preparation");
-            var frame = sign.GetComponentsInChildren<MeshFilter>().Single(r => r.name == "Welcome_Frame");
-            float width = frame.sharedMesh.bounds.size.x * frame.transform.lossyScale.x;
-            Check(width > .83f && width < .87f, "Imported physical sign mesh is approximately 0.85 m wide: " + width.ToString("F3") + " m");
-            Check(sign.Content.GetComponentsInChildren<Graphic>(true).All(g => Mathf.Abs(g.rectTransform.localPosition.z) < .001f || g.transform == sign.Content),
-                "All labels and painted buttons share the sign face plane, with no individual forward offsets");
-            // Measure against the actual imported triangles, rather than comparing two
-            // copies of the placement constants. Temporary fixture collider is removed.
-            var surface = frame.gameObject.AddComponent<MeshCollider>(); surface.sharedMesh = frame.sharedMesh;
-            Physics.SyncTransforms();
-            foreach (var button in new[] { sign.ControlsButton, sign.ModeButton })
-            {
-                var ray = new Ray(button.transform.position - sign.transform.forward * .1f, sign.transform.forward);
-                bool touched = surface.Raycast(ray, out var wood, .25f);
-                float gap = touched ? Vector3.Dot(wood.point - button.transform.position, sign.transform.forward) : -1;
-                Check(touched && gap > 0 && gap < .001f,
-                    button.name + " paint sits less than 1 mm above the actual wood surface: " + (gap * 1000).ToString("F2") + " mm");
-            }
-            Object.DestroyImmediate(surface);
+                "Menu registers the existing NearFar UI input");
+            Check(panel && panel.IsGalleryModePicker && !Object.FindAnyObjectByType<GalleryWelcomeSign>(),
+                "First Gallery visit offers two modes without the wooden stand");
+            if (!panel) { Finish(); yield break; }
+            Button Choice(string name) => panel.GetComponentsInChildren<Button>().Single(b => b.name == name);
             Shot("native-arrival");
-            yield return Press(sign.ControlsButton);
-            Check(EntranceControllerGuide.IsOpen && !EntranceControllerGuide.Current.transform.IsChildOf(sign.transform),
-                "Actual NearFar trigger from arrival opens the separate Controls overview");
-            if (!EntranceControllerGuide.IsOpen) { Finish(); yield break; }
-            yield return Press(EntranceControllerGuide.Current.GetComponentInChildren<Button>());
-            Check(!EntranceControllerGuide.IsOpen && SceneManager.GetActiveScene().name == "Gallery", "Actual trigger closes Controls in the same Gallery");
-            yield return Press(sign.ModeButton);
-            Check(sign.CurrentPage == GalleryWelcomeSign.Page.Mode, "Actual trigger opens Experience Mode from arrival");
-            yield return Press(sign.GetComponentsInChildren<Button>().Single(b => b.name == "Follow Vincent"));
-            Check(GalleryExperience.Selected == GalleryExperience.Mode.Guided && sign.CurrentPage == GalleryWelcomeSign.Page.Guided,
-                "Actual trigger selects Follow Vincent and displays Begin");
-            yield return Press(sign.GetComponentsInChildren<Button>().Single(b => b.name == "Back"));
-            yield return Press(sign.ModeButton);
-            yield return Press(sign.GetComponentsInChildren<Button>().Single(b => b.name == "Explore Freely"));
-            Check(GalleryExperience.Selected == GalleryExperience.Mode.Free && sign.CurrentPage == GalleryWelcomeSign.Page.Home,
-                "Actual trigger selects Explore Freely and returns to home");
-            var pose = new Pose(sign.transform.position, sign.transform.rotation);
-            SetEye(eye, Quaternion.LookRotation(sign.Content.position - eye) * Quaternion.Euler(15, 35, 20));
-            yield return Settle(.3f);
-            Check(Vector3.Distance(pose.position, sign.transform.position) < .0001f && Quaternion.Angle(pose.rotation, sign.transform.rotation) < .001f,
-                "Head movement leaves the compact sign anchored in the Gallery");
-            // A close oblique view exposes any unwanted parallax gap between paint and wood.
-            var oblique = sign.transform.TransformPoint(new Vector3(.75f, 1.35f, -1.0f));
-            SetEye(oblique, Quaternion.LookRotation(sign.Content.position - oblique, Vector3.up));
-            yield return Settle(.2f); Shot("native-oblique-paint");
+            yield return Press(Choice("Follow Vincent"));
+            Check(GalleryExperience.HasChosen && GalleryExperience.Selected == GalleryExperience.Mode.Guided && !PlayerMenu.ModalOpen,
+                "Native trigger starts guided exploration without a second confirmation");
+            PlayerMenu.Instance.OpenPage(PlayerMenuPage.Gallery);
+            yield return Settle(.25f);
+            yield return Press(Choice("Change mode"));
+            yield return Press(Choice("Explore Freely"));
+            Check(GalleryExperience.Selected == GalleryExperience.Mode.Free && !PlayerMenu.ModalOpen,
+                "Native trigger changes mode to free exploration");
+            PlayerMenu.Instance.OpenPage(PlayerMenuPage.Controls);
+            yield return Settle(.25f);
+            yield return Press(Choice("Open controller guide"));
+            Check(EntranceControllerGuide.IsOpen, "Controller overview remains accessible from Menu");
+            if (EntranceControllerGuide.IsOpen)
+            {
+                yield return Press(EntranceControllerGuide.Current.GetComponentInChildren<Button>());
+                Check(!EntranceControllerGuide.IsOpen && panel.CurrentPage == PlayerMenuPage.Controls && PlayerMenu.ModalOpen,
+                    "Closing controls returns to the same Menu page");
+            }
             Finish();
         }
         IEnumerator CheckDialogue()
@@ -352,7 +340,7 @@ public static class GalleryWelcomeChecks
             var box = ui.DisplayCanvas.GetComponentInChildren<VG_DialogueBox>(true);
             var rectangle = (RectTransform)box.transform.Find("Panel");
             var surface = rectangle.GetComponent<VG_PanelInteraction>();
-            var canvas = ui.DisplayCanvas.transform;
+            var canvas = ui.SpeakerAnchor != null ? box.transform : ui.DisplayCanvas.transform;
             var initialEye = offset.TransformPoint(eyeLocal);
             var initialLook = offset.rotation * eyeRotation;
             // Only narrative progression is frozen for this presentation/input fixture.
@@ -551,29 +539,35 @@ public static class GalleryWelcomeChecks
             Check(!surface.Dragging && PlayerMenu.ModalOpen, "Actual Menu button cancels active caption Grip before opening the menu");
             grip = 0; yield return Settle(.2f);
             var menu = Object.FindAnyObjectByType<PlayerMenuPanel>();
-            if (menu == null) { Check(false, "Native Menu exists for Bring dialogue here"); yield break; }
+            if (menu == null) { Check(false, "Native Menu exists for Show last dialogue"); yield break; }
             yield return CheckMenuGrip(menu);
             yield return Press(menu.GetComponentsInChildren<Button>().Single(b => b.name == "Nav Controls"));
-            var bring = menu.GetComponentsInChildren<Button>().Single(b => b.name == "Bring dialogue here");
+            var bring = menu.GetComponentsInChildren<Button>().Single(b => b.name == "Show last dialogue");
             int recallClicks = 0; bool guardedClose = false;
             UnityEngine.Events.UnityAction observeRecall = () => { recallClicks++; guardedClose = !PlayerMenu.ModalOpen && PlayerMenu.BlocksSceneInput; };
             bring.onClick.AddListener(observeRecall);
             yield return Press(bring);
             bring.onClick.RemoveListener(observeRecall);
             Check(recallClicks == 1 && guardedClose && !PlayerMenu.ModalOpen && !menu.gameObject.activeSelf,
-                "Actual Trigger invokes Bring dialogue here once, closes Menu and guards its closing frame");
+                "Actual Trigger invokes Show last dialogue once, closes Menu and guards its closing frame");
             centre = rectangle.TransformPoint(rectangle.rect.center);
             var eyeNow = origin.Camera.transform;
             var viewUp = Vector3.ProjectOnPlane(Vector3.up, eyeNow.forward).normalized;
             Check(ui.SpokenWordsVisible && !ui.IsSpeaking && page.Current == pageBeforeMenu &&
                 string.Join("|", box.Labels.Select(t => t.text)) == textBeforeMenu,
                 "Native Menu recall preserves the retained words and page without replaying speech");
-            Check(Vector3.Distance(centre, eyeNow.position + eyeNow.forward - viewUp * .15f) < .005f,
-                "Native Menu recall puts the caption centre one metre ahead and 15 cm below eye centre");
+            bool AtSpeaker()
+            {
+                if (ui.SpeakerAnchor == null || !ui.FollowingSpeaker) return false;
+                var bottom = rectangle.TransformPoint(new Vector3(rectangle.rect.center.x, rectangle.rect.yMin, 0f));
+                return Vector3.Angle(bottom - eyeNow.position, ui.SpeakerAnchor.position + Vector3.up * .29f - eyeNow.position) < .5f;
+            }
+            Check(ui.SpeakerAnchor != null ? AtSpeaker() : Vector3.Distance(centre, eyeNow.position + eyeNow.forward - viewUp * .15f) < .005f,
+                "Native Menu recall restores the caption to the active speaker or unbound reading position");
             var finalPose = PoseOf(canvas);
             SetEye(initialEye + new Vector3(.07f, 0, -.05f), initialLook * Quaternion.Euler(10, -30, 20));
             yield return Settle(.3f);
-            Check(SamePose(finalPose, canvas), "Menu-recalled caption remains world-fixed after further head movement");
+            Check(ui.SpeakerAnchor != null ? AtSpeaker() : SamePose(finalPose, canvas), "Recall preserves the intended anchor after further head movement");
             Shot("native-grip-recalled");
             ui.DismissWords(); yield return Settle(.2f);
             yield return CheckGalleryCardPhysics();
@@ -583,14 +577,12 @@ public static class GalleryWelcomeChecks
         {
             var rectangle = (RectTransform)box.transform.Find("Panel");
             var surface = rectangle.GetComponent<VG_PanelInteraction>();
-            var canvas = ui.DisplayCanvas.transform;
-            var nameTab = (RectTransform)box.transform.Find("NameTab");
+            var canvas = ui.SpeakerAnchor != null ? box.transform : ui.DisplayCanvas.transform;
             var text = box.Labels.First(label => label.gameObject.activeSelf);
             var textRect = text.rectTransform;
             float xInset = .01f / Mathf.Abs(rectangle.lossyScale.x);
             float yInset = .01f / Mathf.Abs(rectangle.lossyScale.y);
             var bounds = rectangle.rect;
-            var namePoint = new Vector2(nameTab.rect.center.x, Mathf.Lerp(nameTab.rect.yMin, nameTab.rect.yMax, .8f));
             var targets = new List<(string label, RectTransform rect, Vector2 local)>
             {
                 ("printed text body", textRect, new Vector2(textRect.rect.xMin + textRect.rect.width * .45f,
@@ -602,10 +594,7 @@ public static class GalleryWelcomeChecks
                 ("upper-right corner", rectangle, new Vector2(bounds.xMax - xInset, bounds.yMax - yInset)),
                 ("lower-left corner", rectangle, new Vector2(bounds.xMin + xInset, bounds.yMin + yInset)),
                 ("lower-right corner", rectangle, new Vector2(bounds.xMax - xInset, bounds.yMin + yInset)),
-                ("Vincent name tab", nameTab, namePoint),
             };
-            Check(!bounds.Contains(rectangle.InverseTransformPoint(nameTab.TransformPoint(namePoint))),
-                "Name-tab Grip target uses the actual tab's upper part outside the dialogue body");
             for (int i = 0; i < targets.Count; i++)
             {
                 SetEye(eye, look); yield return Settle(.1f);
@@ -627,7 +616,7 @@ public static class GalleryWelcomeChecks
                 yield return Settle(.2f);
                 CheckFollowsController(before, controllerBefore, canvas, controller.transform,
                     "Grip from " + target.label + " moves the complete caption in depth and rotation");
-                if (i == 0 || i == targets.Count - 1) Shot(i == 0 ? "native-whole-caption-text-held" : "native-whole-caption-name-held");
+                if (i == 0 || i == targets.Count - 1) Shot(i == 0 ? "native-whole-caption-text-held" : "native-whole-caption-edge-held");
                 if (index == 0) leftGrip = 0f; else grip = 0f;
                 yield return Settle(.2f);
                 var released = PoseOf(canvas);
@@ -861,8 +850,9 @@ public static class GalleryWelcomeChecks
             // Deliberately put a visible world caption in front of the lantern ray.
             // The same hand must not click through it into the scene.
             ui.Say("Vincent", "This caption owns the pointer aimed at it.", null);
+            VG_DialogueUI.RecallCurrentScene(origin.Camera.transform);
             yield return Settle(.3f);
-            var canvas = ui.DisplayCanvas.transform;
+            var canvas = ui.SpeakerAnchor != null ? box.transform : ui.DisplayCanvas.transform;
             var panelRect = (RectTransform)box.transform.Find("Panel");
             yield return Aim(1, lantern);
             var rightOrigin = hand.curveOrigin != null ? hand.curveOrigin : hand.transform;
@@ -991,11 +981,18 @@ public static class GalleryWelcomeChecks
     public class Runner : MonoBehaviour
     {
         readonly List<string> log = new List<string>();
-        TestHand hand;
         Camera eye;
-        GalleryWelcomeSign sign;
         GalleryWelcomeVideo recorder;
         int failures;
+        static readonly string[] Expected = { "01-Modes", "02-Gold", "02b-Bedroom", "03-Free", "04-Portrait", "05-Portrait-Closed", "06-Vincent", "07-Vincent-Closed" };
+        readonly HashSet<string> captured = new HashSet<string>();
+        void OnEnable() { Application.logMessageReceived += OnEngineLog; }
+        void OnDisable() { Application.logMessageReceived -= OnEngineLog; }
+        void OnEngineLog(string message, string stack, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+                Check(false, type + ": " + message + "\n" + stack);
+        }
         void Check(bool ok, string message) { log.Add((ok ? "PASS " : "FAIL ") + message); if (!ok) failures++; }
         void Start()
         {
@@ -1007,7 +1004,7 @@ public static class GalleryWelcomeChecks
         void LateUpdate()
         {
             if (recorder == null) return;
-            try { recorder.Frame(Camera.main, hand != null && hand.module != null, hand?.start ?? Vector3.zero, hand?.aim ?? Vector3.zero, hand != null && hand.pressed); }
+            try { recorder.Frame(Camera.main, false, Vector3.zero, Vector3.zero, false); }
             catch (Exception error) { Check(false, "Recording: " + error); recorder.Dispose(); recorder = null; }
         }
         void OnDestroy()
@@ -1035,7 +1032,12 @@ public static class GalleryWelcomeChecks
             {
                 object next;
                 try { if (!work.Peek().MoveNext()) { work.Pop(); continue; } next = work.Peek().Current; }
-                catch (Exception e) { Check(false, e.ToString()); break; }
+                catch (Exception e)
+                {
+                    Check(false, e.ToString());
+                    while (work.Count > 0) (work.Pop() as IDisposable)?.Dispose();
+                    break;
+                }
                 if (next is IEnumerator nested) work.Push(nested); else yield return next;
             }
             if (recorder != null)
@@ -1045,205 +1047,500 @@ public static class GalleryWelcomeChecks
                 catch (Exception error) { Check(false, "Finishing recording: " + error); }
                 finally { recorder?.Dispose(); recorder = null; }
             }
-            if (hand != null && hand.module != null) hand.module.UnregisterInteractor(hand);
             SceneManager.sceneLoaded -= Offline;
             typeof(GalleryExperience).GetMethod("Reset", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
             SessionState.SetBool(Pending, false);
             SessionState.SetBool(Record, false);
-            log.Add($"RESULT: {log.Count - failures} passed, {failures} failed. Unity Play Mode, simulated native XRI UI input; no headset test.");
+            if (Preview)
+            {
+                foreach (string name in Expected)
+                    if (!captured.Contains(name)) Check(false, "Missing camera capture: " + name);
+                log.Add("INFO Unity " + Application.unityVersion + " / " + SystemInfo.graphicsDeviceType +
+                    ". Sample lines on live scene objects, no speech service.");
+            }
+            int passed = log.Count(s => s.StartsWith("PASS ", StringComparison.Ordinal));
+            log.Add($"RESULT: {passed} passed, {failures} failed. Unity Play Mode, UGUI raycasts and pointer events; no headset test.");
             File.WriteAllLines(Out + "/play-checks.txt", log); Debug.Log(string.Join("\n", log));
+            if (Preview) File.WriteAllLines(Path.Combine(OutputPath, failures == 0 ? "Verified.txt" : "Failure.txt"), log);
             if (Application.isBatchMode) EditorApplication.Exit(failures == 0 ? 0 : 1);
-            else EditorApplication.ExitPlaymode();
+            else
+            {
+                if (Preview) EditorUtility.RevealInFinder(Path.Combine(OutputPath, failures == 0 ? "Verified.txt" : "Failure.txt"));
+                EditorApplication.ExitPlaymode();
+            }
         }
+        static string OutputPath => SessionState.GetString(PreviewOutput, Out);
+        static bool Preview => !string.IsNullOrEmpty(SessionState.GetString(PreviewOutput, ""));
+        Button Button(string name) => Object.FindAnyObjectByType<PlayerMenuPanel>().GetComponentsInChildren<Button>().Single(b => b.name == name);
         IEnumerator Run()
         {
-            yield return new WaitForSecondsRealtime(2);
-            sign = GalleryWelcomeSign.Current; eye = Camera.main;
-            Check(sign != null && Object.FindObjectsByType<GalleryWelcomeSign>(FindObjectsSortMode.None).Length == 1,
-                "normal Gallery bootstrap creates exactly one physical sign");
-            Check(!EntranceControllerGuide.IsOpen && TutorialManager.Instance.VisibleStep != TutorialStep.GalleryMove,
-                "Gallery arrival opens neither a controller overview nor Move tutorial");
-            if (sign == null || eye == null) yield break;
-            var desktop = Object.FindAnyObjectByType<DesktopTestRig>(); if (desktop != null) desktop.enabled = false;
-            if (SessionState.GetBool(Record, false)) recorder = new GalleryWelcomeVideo(Out);
-            yield return Hold("Gallery arrival: the fixed entrance sign appears; no controls tutorial opens automatically.", 3);
-            Shot("arrival");
-            var arrival = new Pose(eye.transform.position, eye.transform.rotation);
-            var nearSign = new Pose(sign.transform.TransformPoint(new Vector3(0, 1.42f, -1.35f)), sign.transform.rotation);
-            yield return Hold("Approaching the physical welcome sign.", 2, t => eye.transform.SetPositionAndRotation(
-                Vector3.Lerp(arrival.position, nearSign.position, Mathf.SmoothStep(0,1,t)), Quaternion.Slerp(arrival.rotation, nearSign.rotation, Mathf.SmoothStep(0,1,t))));
-            eye.transform.SetPositionAndRotation(sign.transform.TransformPoint(new Vector3(0, 1.42f, -1.35f)), sign.transform.rotation);
-            PlayerMenu.Instance.PreparePanelInput();
-            hand = new TestHand { module = EventSystem.current.GetComponent<XRUIInputModule>() };
-            hand.module.enableXRInput = true; hand.module.RegisterInteractor(hand);
-            hand.start = eye.transform.position; hand.aim = sign.ControlsButton.transform.position;
-            yield return null; yield return null;
-            Canvas.ForceUpdateCanvases(); Shot("sign-home");
-            yield return Hold("Controls and Experience Mode: matching gold-bordered wooden buttons.", 2);
-            Check(sign.Content.GetComponentsInChildren<Text>().All(t => t.color == GalleryWelcomeSign.Ink),
-                "native sign labels use dark brown ink on the pale original material");
-            Check(sign.woodButton != null && sign.woodButton.border.x > 0 &&
-                sign.Content.GetComponentsInChildren<Button>(true).All(b => b.targetGraphic is Image i && i.sprite == sign.woodButton && i.type == Image.Type.Sliced),
-                "Home, mode choices and Back/Begin all have the approved gold-rim wooden button surface");
-            Check(sign.GetComponentsInChildren<MeshFilter>().Sum(f => Enumerable.Range(0, f.sharedMesh.subMeshCount).Sum(i => (long)f.sharedMesh.GetIndexCount(i))) / 3 == 2848,
-                "model budget is 2848 triangles, with existing painted materials");
-            var pose = new Pose(sign.transform.position, sign.transform.rotation);
-            var canvasPose = new Pose(sign.Content.position, sign.Content.rotation);
-            var cameraPose = new Pose(eye.transform.position, eye.transform.rotation);
-            foreach (var angle in new[] { new Vector3(15, 38, 25), new Vector3(-20,-42,-30) })
+            Directory.CreateDirectory(OutputPath);
+            float deadline = Time.realtimeSinceStartup + 25f;
+            PlayerMenuPanel panel;
+            do
             {
-                var before = new Pose(eye.transform.position, eye.transform.rotation);
-                yield return Hold("Head turn and tilt: the sign remains fixed in the Gallery.", 2, t => eye.transform.SetPositionAndRotation(
-                    Vector3.Lerp(before.position,cameraPose.position + new Vector3(.25f,.12f,.18f),Mathf.SmoothStep(0,1,t)),
-                    Quaternion.Slerp(before.rotation,cameraPose.rotation * Quaternion.Euler(angle),Mathf.SmoothStep(0,1,t))));
-                eye.transform.SetPositionAndRotation(cameraPose.position + new Vector3(.25f,.12f,.18f), cameraPose.rotation * Quaternion.Euler(angle));
-                for (int i = 0; i < 6; i++) yield return null;
-                Check(Vector3.Distance(sign.transform.position,pose.position) < .0001f && Quaternion.Angle(sign.transform.rotation,pose.rotation) < .001f &&
-                    Vector3.Distance(sign.Content.position,canvasPose.position) < .0001f && Quaternion.Angle(sign.Content.rotation,canvasPose.rotation) < .001f,
-                    "six rendered frames of head turn/roll/translation leave sign and face world-fixed: " + angle);
-            }
-            var turned = new Pose(eye.transform.position, eye.transform.rotation);
-            yield return Hold("Returning to face the same sign.", 1.5f, t => eye.transform.SetPositionAndRotation(
-                Vector3.Lerp(turned.position,cameraPose.position,Mathf.SmoothStep(0,1,t)),Quaternion.Slerp(turned.rotation,cameraPose.rotation,Mathf.SmoothStep(0,1,t))));
-            eye.transform.SetPositionAndRotation(cameraPose.position,cameraPose.rotation);
-            hand.start = eye.transform.position; hand.aim = sign.Content.position;
-            hand.pressed = true; yield return null; yield return null;
-            hand.aim += sign.transform.right * .2f;
+                yield return null;
+                panel = Object.FindAnyObjectByType<PlayerMenuPanel>();
+            } while ((panel == null || !panel.IsGalleryModePicker || SceneFader.IsFading || Camera.main == null)
+                     && Time.realtimeSinceStartup < deadline);
+            eye = Camera.main;
+            if (eye == null || panel == null || !panel.IsGalleryModePicker || SceneFader.IsFading)
+                throw new InvalidOperationException("No Gallery mode picker after arrival.");
+            var guide = Object.FindAnyObjectByType<GalleryVisitGuide>();
+            if (!guide) throw new InvalidOperationException("No GalleryVisitGuide in Gallery.");
+            Check(!Object.FindAnyObjectByType<GalleryWelcomeSign>() && !GameObject.Find("Welcome_Frame"),
+                "The Gallery's old welcome stand is absent");
+            Check(PlayerMenu.ModalOpen && !EntranceControllerGuide.IsOpen && !guide.TrailVisible &&
+                !GalleryExperience.HasChosen, "First visit waits for a choice and hides the trail");
+            var desktop = Object.FindAnyObjectByType<DesktopTestRig>();
+            if (desktop != null) desktop.enabled = false;
+            if (SessionState.GetBool(Record, false)) recorder = new GalleryWelcomeVideo(Out);
+            var arrival = new Pose(eye.transform.position, eye.transform.rotation);
             yield return null; yield return null;
-            hand.pressed = false; yield return null; yield return null;
-            Check(Vector3.Distance(sign.transform.position, pose.position) < .0001f && !sign.Content.GetComponent<VG_PanelInteraction>().Dragging,
-                "trigger-drag across the physical sign cannot move it off the stand");
-            yield return Press(sign.ControlsButton);
-            yield return new WaitForSecondsRealtime(.45f); // let the existing shared dialogue fade finish
-            var signGuide = EntranceControllerGuide.Current;
-            Check(sign.CurrentPage == GalleryWelcomeSign.Page.Home && signGuide != null,
-                "native XRI Controls opens an independent overview; sign stays on its two painted entry points");
-            Check(PlayerMenu.ModalOpen && TutorialManager.Instance.VisibleStep == null,
-                "open controller overview suppresses competing automatic instruction panels");
-            if (signGuide == null) yield break;
-            yield return Hold("Controls opens a complete, enlarged controller diagram in front of the player.", 4);
-            Check(signGuide.Diagram.texture == ControllerDiagram.Texture && !signGuide.transform.IsChildOf(sign.transform) &&
-                !sign.Content.GetComponentsInChildren<RawImage>().Any(i=>i.texture == ControllerDiagram.Texture),
-                "complete controller image is on the enlarged independent panel, never on the wood");
-            Check(Vector3.Distance(signGuide.transform.position, eye.transform.position + eye.transform.forward * 1.15f) < .001f &&
-                Mathf.Abs(signGuide.DisplayCanvas.GetComponent<RectTransform>().rect.width * signGuide.DisplayCanvas.transform.lossyScale.x - 1.35f) < .001f,
-                "requested overview opens 1.15m ahead at a readable 1.35m wide");
-            var guidePose = new Pose(signGuide.transform.position, signGuide.transform.rotation);
-            yield return Hold("Head turn: the guide stays in its world position instead of following the view.", 2, t => eye.transform.SetPositionAndRotation(
-                cameraPose.position + new Vector3(.2f,.1f,.15f) * Mathf.SmoothStep(0,1,t),cameraPose.rotation * Quaternion.Euler(new Vector3(15,30,25) * Mathf.SmoothStep(0,1,t))));
-            eye.transform.SetPositionAndRotation(cameraPose.position + new Vector3(.2f, .1f, .15f), cameraPose.rotation * Quaternion.Euler(15,30,25));
-            for (int i = 0; i < 6; i++) yield return null;
-            Check(Vector3.Distance(signGuide.transform.position,guidePose.position) < .0001f && Quaternion.Angle(signGuide.transform.rotation,guidePose.rotation) < .001f,
-                "sign-opened overview stays world-anchored through six live head-motion frames");
-            var guideLook = new Pose(eye.transform.position, eye.transform.rotation);
-            yield return Hold("Returning to the guide; the close control remains at its upper right.", 1.5f, t => eye.transform.SetPositionAndRotation(
-                Vector3.Lerp(guideLook.position,cameraPose.position,Mathf.SmoothStep(0,1,t)),Quaternion.Slerp(guideLook.rotation,cameraPose.rotation,Mathf.SmoothStep(0,1,t))));
-            eye.transform.SetPositionAndRotation(cameraPose.position,cameraPose.rotation);
-            Shot("sign-controls");
-            var close = signGuide.GetComponentInChildren<Button>();
-            Check(((RectTransform)close.transform).anchoredPosition.x > 0 && ((RectTransform)close.transform).anchoredPosition.y > 0,
-                "painted close button is at the overview's upper right");
-            yield return Press(close);
-            Check(!EntranceControllerGuide.IsOpen && !PlayerMenu.ModalOpen && sign.CurrentPage == GalleryWelcomeSign.Page.Home && SceneManager.GetActiveScene().name == "Gallery",
-                "upper-right close dismisses overview and restores exploration in the same Gallery");
-            yield return Hold("The upper-right close button dismisses the guide without leaving Gallery.", 2);
-            yield return Press(sign.ModeButton);
-            Check(sign.CurrentPage == GalleryWelcomeSign.Page.Mode, "native XRI opens Experience Mode choices");
-            yield return Hold("Experience Mode: Explore Freely or Follow Vincent, both as wooden buttons.", 3);
-            eye.transform.SetPositionAndRotation(cameraPose.position - sign.transform.forward * 4, cameraPose.rotation * Quaternion.Euler(0,150,0));
-            hand.aim = eye.transform.position + eye.transform.forward;
-            for (int i = 0; i < 6; i++) yield return null;
-            Check(!PlayerMenu.ModalOpen, "leaving the stationary mode sign open never keeps exploration globally modal");
-            eye.transform.SetPositionAndRotation(cameraPose.position,cameraPose.rotation);
-            Shot("sign-mode");
-            yield return Press(Button("Explore Freely"));
-            Check(GalleryExperience.HasChosen && GalleryExperience.Selected == GalleryExperience.Mode.Free && sign.CurrentPage == GalleryWelcomeSign.Page.Home,
-                "Explore Freely selects local mode and returns to home");
-            yield return Hold("Explore Freely selected. The sign confirms the current mode.", 2);
+            Canvas.ForceUpdateCanvases();
+            var guided = Button("Follow Vincent");
+            var freely = Button("Explore Freely");
+            Check(guided && freely && guided.IsInteractable() && freely.IsInteractable() &&
+                guided.image.sprite == MenuLook.NameTabSprite && MenuLook.NameTabSprite != null &&
+                guided.GetComponentInChildren<Text>().font == MenuLook.Font, "Both modes are enabled and share the player menu artwork and font");
+            Shot("01-Modes");
+            yield return Hold("Choose Your Experience", 2);
+            yield return SelectByRay(guided);
+            Check(GalleryExperience.HasChosen && GalleryExperience.Selected == GalleryExperience.Mode.Guided &&
+                !PlayerMenu.ModalOpen && SceneManager.GetActiveScene().name == PaintingNames.Gallery,
+                "Follow Vincent closes the picker without changing scenes");
+            deadline = Time.realtimeSinceStartup + 20f;
+            while (!guide.DestinationStarVisible && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!guide.TrailVisible || !guide.DestinationStarVisible || guide.Route.Count < 2 ||
+                !guide.GuidingToPortrait || guide.SparkleCount == 0)
+                throw new InvalidOperationException("No fully revealed guided route to the portrait.");
+            var paint = guide.GetComponent<MeshRenderer>();
+            var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
+            if (!paint || !mesh || mesh.vertexCount < 4 || !paint.sharedMaterial || !paint.sharedMaterial.shader ||
+                !paint.sharedMaterial.shader.isSupported || paint.sharedMaterial.shader.name != "InnerFrame/Gallery/GildedTrail" ||
+                ShaderUtil.ShaderHasError(paint.sharedMaterial.shader))
+                throw new InvalidOperationException("The golden shader or route mesh is missing or invalid.");
+            var toward = Vector3.ProjectOnPlane(guide.Route[guide.Route.Count - 1] - eye.transform.position, Vector3.up);
+            if (toward.sqrMagnitude < 1f) throw new InvalidOperationException("No visible forward route from spawn.");
+            var portrait = GameObject.Find("Slot_SelfPortrait").transform;
+            var firstGoal = guide.Route[guide.Route.Count-1];
+            Check(Vector3.ProjectOnPlane(firstGoal - portrait.position - portrait.forward * 1.2f, Vector3.up).magnitude < .1f
+                && GalleryExperience.NextStop == "PaintedBedroom" && GalleryExperience.StopCount == 4 &&
+                GalleryExperience.CompletedCount == 0, "First trail ends at the self-portrait without creating a fifth story stop");
+            eye.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(portrait.position - arrival.position,Vector3.up)) * Quaternion.Euler(13,0,0);
+            yield return new WaitForSecondsRealtime(.32f);
+            Shot("02-Gold", paint);
+            yield return Hold("The golden trail leads to Vincent’s self-portrait.", 2);
+            var guidedLook = eye.transform.rotation;
+            var close = portrait.position + portrait.forward * 1.45f;
+            close.y = 1.60f;
+            eye.transform.SetPositionAndRotation(close, Quaternion.LookRotation(portrait.forward));
+            yield return new WaitForSecondsRealtime(1.72f);
+            Check(guide.GuidingToPortrait && !guide.TrailVisible && !GalleryExperience.PortraitSeen,
+                "Standing beside the portrait facing away does not advance the route");
+            eye.transform.LookAt(portrait.position);
+            yield return new WaitForSecondsRealtime(.25f);
+            Check(guide.GuidingToPortrait, "A passing glance does not skip the introduction");
+            if (AllSpeakers)
+            {
+                var speaker = GameObject.Find("VanGogh_Portrait").GetComponent<SpeechToProxy>();
+                var clip = AudioClip.Create("Portrait pacing check", 3 * 16000, 1, 16000, false);
+                speaker.Say(clip, "Let me show you my paintings.");
+                yield return new WaitForSecondsRealtime(1.75f);
+                Check(speaker.IsBusy && guide.GuidingToPortrait && !guide.TrailVisible,
+                    "The route waits while the portrait is speaking");
+                deadline = Time.realtimeSinceStartup + 5;
+                while (speaker.IsBusy && Time.realtimeSinceStartup < deadline) yield return null;
+                if (speaker.voice && speaker.voice.clip == clip) speaker.voice.clip = null;
+                Object.Destroy(clip);
+            }
+            deadline = Time.realtimeSinceStartup + 12;
+            while ((!guide.DestinationStarVisible || guide.GuidingToPortrait) && Time.realtimeSinceStartup < deadline) yield return null;
+            var bedroom = Object.FindObjectsByType<GalleryPainting>(FindObjectsSortMode.None).First(x => x.CanEnter && x.entrance.targetScene == "PaintedBedroom");
+            Check(guide.Destination == "PaintedBedroom" && guide.DestinationStarVisible && guide.Route.Count > 1 &&
+                GalleryExperience.PortraitSeen && GalleryExperience.CompletedCount == 0 &&
+                Vector3.ProjectOnPlane(guide.Route[guide.Route.Count-1] - bedroom.Centre,Vector3.up).magnitude < 1.7f,
+                "The second trail reaches The Bedroom at 0/4 " + (AllSpeakers ? "after the reply" : "without speech or microphone input"));
+            // Stand back slightly so the frame, the turn and the end of the brushstroke share the view.
+            var second = portrait.position + portrait.forward * 2.55f;
+            second.y = 1.60f;
+            eye.transform.SetPositionAndRotation(second, Quaternion.LookRotation(Vector3.ProjectOnPlane(bedroom.Centre - second, Vector3.up)) * Quaternion.Euler(12,0,0));
+            yield return new WaitForSecondsRealtime(.45f);
+            Shot("02b-Bedroom", paint);
+            yield return Hold("The trail now points to The Bedroom.", 2);
+            eye.transform.SetPositionAndRotation(arrival.position, arrival.rotation);
+            PlayerMenu.Instance.Toggle();
+            yield return null;
+            yield return SelectByRay(Button("My Visit"));
+            yield return SelectByRay(Button("Change mode"));
+            Check(panel.IsGalleryModePicker && !guide.TrailVisible, "My Visit opens mode selection and hides the trail");
+            yield return SelectByRay(Button("Explore Freely"));
+            eye.transform.rotation = guidedLook;
+            yield return null; yield return null;
+            Check(!PlayerMenu.ModalOpen && GalleryExperience.Selected == GalleryExperience.Mode.Free &&
+                !guide.TrailVisible && guide.Destination == null, "Free exploration disables the route and clears its target");
+            Shot("03-Free");
+            yield return Hold("Explore Freely leaves the Gallery floor clear.", 2);
+            eye.transform.SetPositionAndRotation(arrival.position, arrival.rotation);
+            if (Preview)
+            {
+                yield return PreviewDialogue(false);
+                eye.transform.SetPositionAndRotation(arrival.position, arrival.rotation);
+                PlayerMenu.Instance.OpenGalleryModes();
+                yield return SelectByRay(Button("Follow Vincent"));
+                Check(guide.Destination == "PaintedBedroom" && GalleryExperience.CompletedCount == 0,
+                    "Changing mode preserves the introduction without granting activity credit");
+                PlayerMenu.Instance.OpenPage(PlayerMenuPage.Gallery);
+                yield return SelectByRay(Button("Enter now"));
+                float limit = Time.realtimeSinceStartup + 90f;
+                while ((SceneManager.GetActiveScene().name != "PaintedBedroom" || SceneFader.IsFading ||
+                        Camera.main == null || Time.timeSinceLevelLoad < 2f) && Time.realtimeSinceStartup < limit) yield return null;
+                if (SceneManager.GetActiveScene().name != "PaintedBedroom" || SceneFader.IsFading || Camera.main == null)
+                    throw new InvalidOperationException("The Bedroom did not finish loading from My Visit.");
+                Check(GalleryExperience.Selected == GalleryExperience.Mode.Guided && !GalleryExperience.IsComplete("PaintedBedroom"),
+                    "Entering The Bedroom retains Guided mode without completing the story");
+                eye = Camera.main;
+                var walker = Object.FindAnyObjectByType<InnerFrame.PaintedBedroom.PaintedBedroomWalker>();
+                if (walker != null) walker.enabled = false;
+                var fallbackRig = Object.FindAnyObjectByType<DesktopTestRig>();
+                if (fallbackRig != null) fallbackRig.enabled = false;
+                PlayerMenu.Instance.PreparePanelInput();
+                yield return PreviewDialogue(true);
+                if (AllSpeakers) yield return OtherSpeakers();
+                yield break;
+            }
             var flow = new GameObject("Completed story fixture").AddComponent<VG_ExitFlow>();
             int asked = 0;
             flow.Over = () => true; flow.Ask = () => { asked++; return false; }; flow.askAfter = 0;
             flow.Step(1); flow.Step(1);
-            Check(asked == 0 && flow.Now == VG_ExitFlow.Beat.Waiting, "Free mode suppresses automatic Follow Vincent exit invitation");
-            yield return Press(sign.ModeButton);
-            yield return Press(Button("Follow Vincent"));
-            Check(GalleryExperience.Selected == GalleryExperience.Mode.Guided && sign.CurrentPage == GalleryWelcomeSign.Page.Guided && GalleryExperience.NextStop == "PaintedBedroom",
-                "Guided selects real story order beginning at The Bedroom");
+            Check(asked == 0 && flow.Now == VG_ExitFlow.Beat.Waiting, "Free mode suppresses automatic exit invitations");
+            PlayerMenu.Instance.OpenGalleryModes();
+            yield return SelectByRay(Button("Follow Vincent"));
             flow.Step(1);
-            Check(asked == 1 && flow.Now == VG_ExitFlow.Beat.Choosing, "Guided mode enables existing Vincent exit invitation");
+            Check(asked == 1 && flow.Now == VG_ExitFlow.Beat.Choosing, "Guided mode enables Vincent's exit invitation");
             Object.Destroy(flow.gameObject);
-            Shot("sign-guided");
-            yield return Hold("Follow Vincent selected. Begin uses the existing route to The Bedroom.", 3);
-            // Clicking Begin uses the actual SceneFader and scene, not a replacement success event.
-            hand.module.UnregisterInteractor(hand);
-            // Register again before pressing; ensure test teardown does not retain a module from an unloaded scene.
-            hand.module.RegisterInteractor(hand);
-            yield return Press(Button("Begin"));
+            PlayerMenu.Instance.OpenPage(PlayerMenuPage.Gallery);
+            yield return SelectByRay(Button("Enter now"));
             float until = Time.realtimeSinceStartup + 35;
             while ((SceneManager.GetActiveScene().name != "PaintedBedroom" || SceneFader.IsFading) && Time.realtimeSinceStartup < until) yield return null;
             Check(SceneManager.GetActiveScene().name == "PaintedBedroom" && !SceneFader.IsFading,
-                "native Begin click completes actual Gallery to Bedroom transition");
+                "Enter now completes actual Gallery to Bedroom transition");
             Check(GalleryExperience.Selected == GalleryExperience.Mode.Guided && !GalleryExperience.IsComplete("PaintedBedroom"),
                 "mode survives scene transition; arriving does not invent story completion");
             yield return Hold("Actual scene load complete: The Bedroom. Arrival does not mark its story complete.", 3);
-            if (hand.module != null) hand.module.UnregisterInteractor(hand); hand = null;
             if (SceneManager.GetActiveScene().name == "PaintedBedroom")
             {
                 SceneFader.Instance.FadeToScene("Gallery");
                 until = Time.realtimeSinceStartup + 35;
                 while ((SceneManager.GetActiveScene().name != "Gallery" || SceneFader.IsFading) && Time.realtimeSinceStartup < until) yield return null;
                 yield return null;
-                Check(SceneManager.GetActiveScene().name == "Gallery" && Object.FindObjectsByType<GalleryWelcomeSign>(FindObjectsSortMode.None).Length == 1,
-                    "return to Gallery creates exactly one new sign");
+                Check(SceneManager.GetActiveScene().name == "Gallery" && Object.FindObjectsByType<GalleryWelcomeSign>(FindObjectsSortMode.None).Length == 0 && !PlayerMenu.ModalOpen,
+                    "return to Gallery does not recreate the stand or picker");
                 Check(GalleryExperience.Selected == GalleryExperience.Mode.Guided && !EntranceControllerGuide.IsOpen,
                     "return keeps visitor mode without opening operation tutorial");
-                yield return Hold("Returned to Gallery: one sign, the selected mode retained, no automatic tutorial.", 3);
+                var returnedGuide = Object.FindAnyObjectByType<GalleryVisitGuide>();
+                Check(returnedGuide && returnedGuide.Destination == "PaintedBedroom" && GalleryExperience.CompletedCount == 0,
+                    "Returning early does not restart the portrait or count The Bedroom");
+                yield return Hold("Returned to Gallery: the selected mode retained, no automatic tutorial.", 3);
             }
             PlayerMenu.Instance.OpenControls();
-            var guide = EntranceControllerGuide.Current;
-            Check(guide != null, "Menu Controls opens the same manual overview");
-            if (guide != null)
+            var overview = EntranceControllerGuide.Current;
+            Check(overview != null, "Menu Controls opens the same manual overview");
+            if (overview != null)
             {
-                yield return Hold("Menu > Controls opens the same complete guide.", 2);
-                var pos = guide.transform.position; var rot = guide.transform.rotation;
+                yield return Hold("Menu > Controls opens the same complete overview.", 2);
+                var pos = overview.transform.position; var rot = overview.transform.rotation;
                 var camera = Camera.main; var rig = Object.FindAnyObjectByType<DesktopTestRig>(); if (rig != null) rig.enabled = false;
                 camera.transform.SetPositionAndRotation(camera.transform.position + Vector3.right * .3f, camera.transform.rotation * Quaternion.Euler(20,35,25));
                 for (int i = 0; i < 6; i++) yield return null;
-                Check(Vector3.Distance(pos,guide.transform.position) < .0001f && Quaternion.Angle(rot,guide.transform.rotation) < .001f,
+                Check(Vector3.Distance(pos,overview.transform.position) < .0001f && Quaternion.Angle(rot,overview.transform.rotation) < .001f,
                     "manual overview stays world-fixed across six live head-motion frames");
-                guide.Close();
-            }
-            if (recorder != null && GalleryWelcomeSign.Current != null)
-            {
-                var finalSign = GalleryWelcomeSign.Current;
-                Camera.main.transform.SetPositionAndRotation(finalSign.transform.TransformPoint(new Vector3(0,1.42f,-1.35f)),finalSign.transform.rotation);
+                overview.Close();
             }
         }
-        Button Button(string name) => sign.GetComponentsInChildren<Button>().Single(b => b.name == name);
-        IEnumerator Press(Button button)
+        // The batch Editor may have no focused Game tab. Raycast through the production
+        // canvas and send real UGUI events only to the top hit. RunNativeBatch separately
+        // exercises the tracked NearFarInteractor and physical trigger bindings.
+        IEnumerator SelectByRay(Button button)
         {
-            hand.start = eye.transform.position + eye.transform.right * .10f - eye.transform.up * .08f;
-            hand.aim = button.transform.position; hand.pressed = false;
-            yield return Hold("Point and select: " + button.name + " (simulated controller ray).", .7f);
             yield return null; yield return null;
-            var tracked = new TrackedDeviceEventData(EventSystem.current) { layerMask = ~0,
-                rayPoints = new List<Vector3> { hand.start, hand.aim + (hand.aim-hand.start).normalized*.2f } };
-            var hits = new List<RaycastResult>(); EventSystem.current.RaycastAll(tracked,hits);
-            Check(hits.Any(h=>h.gameObject==button.gameObject), "native ray hits " + button.name + "; active module=" + EventSystem.current.currentInputModule?.GetType().Name);
-            hand.pressed = true; yield return Hold("Pulling the trigger: " + button.name + ".", .2f); yield return null; yield return null;
-            hand.pressed = false; yield return null; yield return null;
-        }
-        void Shot(string name)
-        {
             Canvas.ForceUpdateCanvases();
-            var camera = Camera.main; var oldTarget = camera.targetTexture; var oldActive = RenderTexture.active;
-            var target = new RenderTexture(1600,1000,24); camera.targetTexture = target;
-            camera.Render(); RenderTexture.active = target;
-            var image = new Texture2D(1600,1000,TextureFormat.RGB24,false);
-            image.ReadPixels(new Rect(0,0,1600,1000),0,0); image.Apply();
-            File.WriteAllBytes(Out + "/" + name + ".png",image.EncodeToPNG());
-            camera.targetTexture = oldTarget; RenderTexture.active = oldActive;
-            Object.Destroy(image); Object.Destroy(target);
+            if (!button || !button.isActiveAndEnabled || !button.IsInteractable())
+                throw new InvalidOperationException("Unavailable control: " + (button ? button.name : "(missing)"));
+            var sys = EventSystem.current;
+            if (sys == null) throw new InvalidOperationException("No EventSystem for " + button.name);
+            var start = eye.transform.position;
+            var aim = button.transform.position;
+            var end = aim + (aim-start).normalized * .06f;
+            var data = new TrackedDeviceEventData(sys) { layerMask = ~0, button = PointerEventData.InputButton.Left,
+                position = eye.WorldToScreenPoint(aim), rayPoints = new List<Vector3> { start, end } };
+            var hits = new List<RaycastResult>();
+            sys.RaycastAll(data, hits);
+            var top = hits.Count == 0 ? null : ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject);
+            if (top != button.gameObject)
+                throw new InvalidOperationException("UI ray missed " + button.name + ". First hit: " + (hits.Count == 0 ? "none" : hits[0].gameObject.name));
+            data.pointerCurrentRaycast = hits[0];
+            data.pointerPressRaycast = hits[0];
+            ExecuteEvents.Execute(top, data, ExecuteEvents.pointerEnterHandler);
+            ExecuteEvents.Execute(top, data, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(top, data, ExecuteEvents.pointerUpHandler);
+            ExecuteEvents.Execute(top, data, ExecuteEvents.pointerClickHandler);
+            ExecuteEvents.Execute(top, data, ExecuteEvents.pointerExitHandler);
+            Check(true, "UGUI pointer hit " + button.name);
+            yield return null; yield return null;
+        }
+
+        static bool AllSpeakers => Path.GetFileName(OutputPath).StartsWith("Speakers-", StringComparison.Ordinal);
+        IEnumerator OtherSpeakers()
+        {
+            foreach (var scene in new[] { "CafeTerrace", "StarryNight", "AlmondStudio" })
+            {
+                yield return SceneManager.LoadSceneAsync(scene);
+                float limit = Time.realtimeSinceStartup + 40f;
+                while ((Camera.main == null || SceneFader.IsFading || Time.timeSinceLevelLoad < 1.5f)
+                    && Time.realtimeSinceStartup < limit) yield return null;
+                if (SceneManager.GetActiveScene().name != scene || Camera.main == null)
+                    throw new InvalidOperationException("Failed to open " + scene);
+                eye = Camera.main;
+                var rig = Object.FindAnyObjectByType<DesktopTestRig>();
+                if (rig != null) rig.enabled = false;
+                var ui = VG_DialogueUI.ActiveViews.Single(v => v.gameObject.scene.name == scene && v.RespectSubtitlePreference);
+                var head = ui.SpeakerAnchor;
+                var animator = head == null ? null : head.GetComponentInParent<Animator>();
+                if (animator == null || !animator.isHuman || animator.GetBoneTransform(HumanBodyBones.Head) != head)
+                    throw new InvalidOperationException(scene + " has no live humanoid head binding.");
+                Check(true, scene + " uses the animated head");
+                // Keep the character animation live, but pause narration while using a fixed sample.
+                var starry = Object.FindAnyObjectByType<InnerFrame.StarryNight.SN_Game>();
+                if (starry) { starry.enabled = false; ui.autoStep = true; }
+                var studio = Object.FindAnyObjectByType<InnerFrame.AlmondStudio.AS_Game>();
+                if (studio) { studio.enabled = false; studio.StopAllCoroutines(); }
+                if (ui.Voice != null) ui.Voice.Stop();
+                PlayerMenu.Instance.PreparePanelInput();
+                var front = Vector3.ProjectOnPlane(animator.transform.forward, Vector3.up).normalized;
+                var view = head.position + front * 2.35f - Vector3.up * .13f;
+                eye.fieldOfView = 60f;
+                eye.transform.position = view;
+                eye.transform.LookAt(head.position - Vector3.up * .08f, Vector3.up);
+                bool before = PlayerMenuPreferences.Subtitles;
+                const string key = "InnerFrame.PlayerMenu.Subtitles";
+                bool had = PlayerPrefs.HasKey(key);
+                try
+                {
+                    PlayerMenuPreferences.Subtitles = true;
+                    string line = starry ? "Can you see the stars moving?" : studio ? "Look at the almond blossoms." : "The night is alive with colour.";
+                    ui.Say("Vincent", line, null);
+                    yield return new WaitForSecondsRealtime(.55f);
+                    if (!ui.SpokenWordsVisible || !ui.FollowingSpeaker)
+                        throw new InvalidOperationException(scene + " did not show its bound caption.");
+                    var rect = (RectTransform)ui.LayoutRoot.Find("DialogueBox/Panel");
+                    var close = rect.GetComponent<VG_PanelInteraction>().CloseButton;
+                    Check(Above(rect,head), scene + " caption above head");
+                    Shot(scene, caption: rect.GetComponentInParent<CanvasGroup>(), closeTarget: (RectTransform)close.transform, anchor: head);
+                    yield return SelectByRay(close);
+                    Check(ui.WordsDismissed && !ui.SpokenWordsVisible && ui.IsSpeaking, scene + " dismiss leaves the voice active");
+                    ui.EndSpeech();
+                    eye.transform.position += eye.transform.right * .25f;
+                    Check(VG_DialogueUI.RecallCurrentScene(eye.transform) == 1 && ui.FollowingSpeaker && Above(rect,head),
+                        scene + " recalled words are above the same head after a change of viewpoint");
+                    ui.Clear();
+                    yield return new WaitForSecondsRealtime(.35f);
+                    if (!studio) yield return CheckQuestion(ui,scene);
+                }
+                finally
+                {
+                    PlayerMenuPreferences.Subtitles = before;
+                    if (!had) PlayerPrefs.DeleteKey(key);
+                }
+            }
+        }
+        bool Above(RectTransform rect, Transform anchor)
+        {
+            var bottom = eye.WorldToViewportPoint(rect.TransformPoint(new Vector3(rect.rect.center.x,rect.rect.yMin,0f)));
+            var head = eye.WorldToViewportPoint(anchor.position);
+            return head.z > 0 && bottom.z > 0 && bottom.y > head.y && Mathf.Abs(bottom.x - head.x) < .025f;
+        }
+        IEnumerator CheckQuestion(VG_DialogueUI ui,string scene)
+        {
+            var card = VG_ChoiceCard.Make(ui.transform.root, ui, "Vincent", "Shall we walk a little farther into the night?",
+                VG_ExitFlow.Follow, VG_ExitFlow.Back);
+            try
+            {
+                card.Show();
+                yield return null; yield return null;
+                var panel = (RectTransform)card.Follow.Layout.Find("DialogueBox/Panel");
+                Check(Above(panel,ui.SpeakerAnchor) && card.Buttons.All(b => card.Hit(new Ray(eye.transform.position,
+                    b.position-eye.transform.position)) == Array.IndexOf(card.Buttons,b)), scene + " overhead question and both answers");
+                Shot(scene + "-Question");
+                yield return SelectByRay(panel.GetComponent<VG_PanelInteraction>().CloseButton);
+                Check(card.Dismissed && !card.Shown,scene + " question closes with the cross");
+                card.RestoreDismissed(); card.Show();
+                yield return null;
+                int picked = -1; card.Picked += i => picked = i;
+                yield return SelectByRay(card.Buttons[0].GetComponent<Button>());
+                Check(picked == 0 && Above(panel,ui.SpeakerAnchor),scene + " restored question accepts Follow");
+            }
+            finally { card.Hide(); Object.Destroy(card.gameObject); }
+        }
+
+        IEnumerator PreviewDialogue(bool bedroom)
+        {
+            string ownerName = bedroom ? "VG_Vincent" : "VanGogh_Portrait";
+            var owner = GameObject.Find(ownerName);
+            if (owner == null) throw new InvalidOperationException("Missing scene speaker " + ownerName);
+            var ui = owner.GetComponentsInChildren<VG_DialogueUI>(true)
+                .FirstOrDefault(v => v.isActiveAndEnabled && v.RespectSubtitlePreference && v.SpeakerAnchor != null);
+            if (ui == null) throw new InvalidOperationException(ownerName + " has no bound speaker.");
+            if (bedroom)
+            {
+                var body = owner.GetComponentsInChildren<Animator>(true).FirstOrDefault(v =>
+                    v.avatar != null && v.avatar.isValid && v.isHuman);
+                if (body == null || body.GetBoneTransform(HumanBodyBones.Head) != ui.SpeakerAnchor)
+                    throw new InvalidOperationException("The live Vincent caption is not bound to his animated head.");
+            }
+            // The Bedroom greeting begins about two seconds after arrival. Let the current
+            // clip finish and pause its script during the fixed-line capture, keeping animation live.
+            var mirror = bedroom ? owner.GetComponent<MirrorScene>() : null;
+            bool resumeMirror = mirror != null && mirror.enabled;
+            bool before = PlayerMenuPreferences.Subtitles;
+            const string key = "InnerFrame.PlayerMenu.Subtitles";
+            bool hadSubtitles = PlayerPrefs.HasKey(key);
+            try
+            {
+                if (resumeMirror) mirror.enabled = false;
+                float quietBy = Time.realtimeSinceStartup + 45f;
+                while (ui.Voice != null && ui.Voice.isPlaying && Time.realtimeSinceStartup < quietBy)
+                    yield return null;
+                if (ui.Voice != null && ui.Voice.isPlaying)
+                    throw new InvalidOperationException("The speaker did not finish the introduction.");
+                yield return null;
+                PlayerMenuPreferences.Subtitles = true;
+                var target = ui.SpeakerAnchor;
+                // Face the portrait squarely. In the Bedroom keep the actual arrival position.
+                if (!bedroom) eye.transform.position = owner.transform.position + owner.transform.forward * 2.25f;
+                eye.fieldOfView = 65f;
+                eye.transform.LookAt(target.position - Vector3.up * (bedroom ? .08f : .30f), Vector3.up);
+                string line = bedroom ? "What do you notice about this room?" : "Let me show you my paintings.";
+                ui.Say("Vincent", line, null);
+                yield return new WaitForSecondsRealtime(.55f);
+                var surface = ui.LayoutRoot.Find("DialogueBox/Panel").GetComponent<VG_PanelInteraction>();
+                if (!ui.FollowingSpeaker || !ui.SpokenWordsVisible || !surface || !surface.CloseButton ||
+                    !surface.CloseButton.isActiveAndEnabled || !surface.CloseButton.IsInteractable() ||
+                    !surface.CloseButton.GetComponentsInChildren<Text>().Any(t => t.text == "×" && t.isActiveAndEnabled))
+                    throw new InvalidOperationException(ownerName + " is missing a visible, interactive ×.");
+                Check(true, ownerName + " has a speaker-bound C caption and active × button");
+                if (!ui.LayoutRoot.Find("DialogueBox/Panel").GetComponentsInChildren<Text>()
+                        .Any(t => t.name == "Words" && t.isActiveAndEnabled && t.text == line && t.color.a > .01f))
+                    throw new InvalidOperationException("No active label for the sample line.");
+                var wordsGroup = surface.GetComponentInParent<CanvasGroup>();
+                if (!wordsGroup) throw new InvalidOperationException("Missing spoken-word group.");
+                Shot(bedroom ? "06-Vincent" : "04-Portrait", caption: wordsGroup,
+                    closeTarget: (RectTransform)surface.CloseButton.transform, anchor: target);
+                yield return SelectByRay(surface.CloseButton);
+                Check(ui.WordsDismissed && !ui.SpokenWordsVisible && ui.IsSpeaking &&
+                    !wordsGroup.gameObject.activeInHierarchy && wordsGroup.alpha <= .01f,
+                    "The upper-right cross hides the current words without ending the utterance");
+                ui.Say("Vincent", "The rest of that same reply.", null, true);
+                yield return new WaitForSecondsRealtime(.35f);
+                if (!ui.WordsDismissed || ui.SpokenWordsVisible || surface.CloseButton.isActiveAndEnabled)
+                    throw new InvalidOperationException("A streamed continuation reopened the dismissed words.");
+                Shot(bedroom ? "07-Vincent-Closed" : "05-Portrait-Closed");
+                ui.Say("Vincent", "A new line.", null);
+                yield return new WaitForSecondsRealtime(.45f);
+                Check(ui.SpokenWordsVisible && !ui.WordsDismissed, "New speech appears normally after closing a previous caption");
+                ui.EndSpeech();
+                yield return new WaitForSecondsRealtime(.75f);
+                Check(ui.SpokenWordsVisible, "A short reading pause follows speech");
+                yield return new WaitForSecondsRealtime(1.45f);
+                Check(!ui.SpokenWordsVisible && ui.HasRecallableSpokenWords && !ui.WordsDismissed,
+                    "Caption fades on its own and remains available for recall");
+                if (AllSpeakers)
+                {
+                    Check(VG_DialogueUI.RecallCurrentScene(eye.transform) == 1 && ui.FollowingSpeaker
+                        && Above((RectTransform)surface.transform, target),ownerName + " recall stays over the speaker");
+                    if (bedroom) yield return CheckQuestion(ui,"PaintedBedroom");
+                }
+            }
+            finally
+            {
+                PlayerMenuPreferences.Subtitles = before;
+                if (!hadSubtitles) PlayerPrefs.DeleteKey(key);
+                if (resumeMirror && mirror != null) mirror.enabled = true;
+                if (ui != null) ui.Clear();
+            }
+        }
+
+        void Shot(string name, MeshRenderer paint = null, CanvasGroup caption = null,
+            RectTransform closeTarget = null, Transform anchor = null)
+        {
+            const int width = 1920, height = 1200;
+            Canvas.ForceUpdateCanvases();
+            var oldTarget = eye.targetTexture; var oldActive = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(width,height,24, RenderTextureFormat.ARGB32);
+            var image = new Texture2D(width,height,TextureFormat.RGB24,false);
+            bool hidden = paint != null && paint.forceRenderingOff;
+            float alpha = caption != null ? caption.alpha : 0f;
+            try
+            {
+                eye.targetTexture = target;
+                Color32[] Read()
+                {
+                    eye.Render(); RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0,0,width,height),0,0,false); image.Apply(false);
+                    return image.GetPixels32();
+                }
+                Color32[] baseline = null;
+                if (paint)
+                {
+                    if (hidden) throw new InvalidOperationException("The trail is hidden.");
+                    paint.forceRenderingOff = true; baseline = Read(); paint.forceRenderingOff = false;
+                }
+                if (caption != null)
+                {
+                    var corners = new Vector3[4];
+                    closeTarget.GetWorldCorners(corners);
+                    bool InFrame(Vector3 point)
+                    {
+                        Vector3 v = eye.WorldToViewportPoint(point);
+                        return v.z > eye.nearClipPlane && v.x > 0 && v.x < 1 && v.y > 0 && v.y < 1;
+                    }
+                    if (alpha < .5f || !corners.All(InFrame) || !InFrame(anchor.position) ||
+                        eye.WorldToViewportPoint(closeTarget.position).y <= eye.WorldToViewportPoint(anchor.position).y)
+                        throw new InvalidOperationException(name + ": the speaker and overhead close button must both be visible.");
+                    caption.alpha = 0f;
+                    Canvas.ForceUpdateCanvases();
+                    baseline = Read();
+                    caption.alpha = alpha;
+                    Canvas.ForceUpdateCanvases();
+                }
+                var frame = Read();
+                int gold = 0, changed = 0, magenta = 0, minimum = 765, maximum = 0;
+                for (int i = 0; i < frame.Length; i++)
+                {
+                    var a = frame[i]; int value = a.r + a.g + a.b;
+                    minimum = Math.Min(minimum, value); maximum = Math.Max(maximum, value);
+                    if (a.r > 240 && a.b > 240 && a.g < 22) magenta++;
+                    if (baseline == null) continue;
+                    var b = baseline[i];
+                    if (Math.Abs(a.r-b.r)+Math.Abs(a.g-b.g)+Math.Abs(a.b-b.b) <= 50) continue;
+                    changed++;
+                    if (a.r > 130 && a.r > a.b + 32 && a.g > a.b + 12) gold++;
+                }
+                if (maximum - minimum < 55 || magenta > frame.Length / 100 || (paint && gold < 500))
+                    throw new InvalidOperationException(name + " failed pixel validation. Gold changes: " + gold + ", magenta: " + magenta);
+                if (caption != null && changed < 1500)
+                    throw new InvalidOperationException(name + ": caption not distinguishable from the room (" + changed + " pixels).");
+                File.WriteAllBytes(Path.Combine(OutputPath, name+".png"), image.EncodeToPNG());
+                captured.Add(name);
+                Check(true, name + " real camera frame" + (paint ? " with " + gold + " changed warm trail pixels" : ""));
+            }
+            finally
+            {
+                if (caption != null) caption.alpha = alpha;
+                if (paint) paint.forceRenderingOff = hidden;
+                eye.targetTexture = oldTarget; RenderTexture.active = oldActive;
+                RenderTexture.ReleaseTemporary(target); Object.Destroy(image);
+            }
         }
     }
 }

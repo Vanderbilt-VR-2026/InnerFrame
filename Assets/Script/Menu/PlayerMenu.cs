@@ -1,5 +1,6 @@
 using System.Collections;
 using InnerFrame.Tutorial;
+using InnerFrame.Gallery;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -8,7 +9,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
 /// <summary>One shared menu in every scene. The left Menu button / editor M opens the two-column
-/// panel. It stays closed until requested; no corner shortcuts or wrist UI are spawned.</summary>
+/// panel. On a first Gallery visit it also hosts the one-time local mode picker.</summary>
 [DefaultExecutionOrder(-190)]
 public class PlayerMenu : MonoBehaviour
 {
@@ -22,6 +23,8 @@ public class PlayerMenu : MonoBehaviour
     bool visibleBeforeMenu;
     int interactionUntilFrame = -1;
     float nextCameraCheck;
+    bool awaitGalleryChoice;
+    int galleryReadyFrame;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -48,6 +51,9 @@ public class PlayerMenu : MonoBehaviour
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         if (mode != LoadSceneMode.Single) return;
+        awaitGalleryChoice = scene.name == PaintingNames.Gallery && !GalleryExperience.HasChosen;
+        // Let the XR/desktop rig swap and the transition owner settle before placing world UI.
+        galleryReadyFrame = Time.frameCount + 2;
         // These views belong to the loaded scene. Never retain its old camera or canvas.
         if (panel != null) Destroy(panel.gameObject);
         panel = null; eyes = null; returnToMenuAfterGuide = false; leaving = false; nextCameraCheck = 0;
@@ -69,6 +75,12 @@ public class PlayerMenu : MonoBehaviour
     {
         if (SceneFader.IsFading || leaving) return;
         ProtectInteraction();
+        if (awaitGalleryChoice && !GalleryExperience.HasChosen)
+        {
+            // A second Menu press can recover a picker left behind by walking or turning.
+            OpenGalleryModes();
+            return;
+        }
         if (panel != null && panel.gameObject.activeSelf) { panel.Hide(); return; }
         if (EntranceControllerGuide.IsOpen)
         {
@@ -81,10 +93,16 @@ public class PlayerMenu : MonoBehaviour
         }
         OpenPage(PlayerMenuPage.Audio);
     }
+    public void OpenGalleryModes()
+    {
+        if (SceneFader.IsFading || leaving || SceneManager.GetActiveScene().name != PaintingNames.Gallery) return;
+        OpenPage(PlayerMenuPage.Audio);
+        if (panel != null && panel.isActiveAndEnabled) panel.ShowGalleryModes();
+    }
     public void OpenPage(PlayerMenuPage page)
     {
         if (SceneFader.IsFading || leaving) return;
-        if (page == PlayerMenuPage.Gallery && BackScene == null) return;
+        if (page == PlayerMenuPage.Gallery && BackScene == null && SceneManager.GetActiveScene().name != PaintingNames.Gallery) return;
         if (!ResolveCamera()) return;
         ProtectInteraction(); EnsureXRUIEventSystem();
         if (panel == null)
@@ -118,7 +136,7 @@ public class PlayerMenu : MonoBehaviour
         if (panel != null && panel.gameObject.activeSelf) panel.Hide();
         return VG_DialogueUI.RecallCurrentScene(eyes.transform);
     }
-    // Arrival controls now live on the physical Gallery sign.
+    // The overview remains available from Menu > Controls after choosing a visit mode.
     public bool OpenFirstGalleryGuide() => false;
     bool OpenGuide(bool firstGalleryVisit)
     {
@@ -132,6 +150,7 @@ public class PlayerMenu : MonoBehaviour
     }
     void OnPanelClosed()
     {
+        if (GalleryExperience.HasChosen) awaitGalleryChoice = false;
         ProtectInteraction();
     }
     void OnGuideClosed()
@@ -176,22 +195,44 @@ public class PlayerMenu : MonoBehaviour
 #endif
         leaving = false;
     }
-    bool ResolveCamera()
+    bool ResolveCamera(bool refresh = false)
     {
-        if (eyes != null && eyes.isActiveAndEnabled) return true;
+        if (!refresh && eyes != null && eyes.isActiveAndEnabled) return true;
         var origin = FindAnyObjectByType<XROrigin>();
         eyes = origin != null && origin.Camera != null && origin.Camera.isActiveAndEnabled ? origin.Camera : null;
         desktop = eyes == null;
         if (eyes == null) eyes = Camera.main != null ? Camera.main : FindAnyObjectByType<Camera>();
-        return eyes != null;
+        return eyes != null && eyes.isActiveAndEnabled;
     }
     void ProtectInteraction() { interactionUntilFrame = Time.frameCount + 1; }
     void Update()
     {
-        if ((eyes == null || !eyes.isActiveAndEnabled) && Time.unscaledTime >= nextCameraCheck)
+        bool panelOpen = panel != null && panel.isActiveAndEnabled;
+        if ((eyes == null || !eyes.isActiveAndEnabled || panelOpen) && Time.unscaledTime >= nextCameraCheck)
         {
             nextCameraCheck = Time.unscaledTime + .25f;
-            ResolveCamera();
+            if (ResolveCamera(true) && panelOpen && panel.ViewingCamera != eyes && !SceneFader.IsFading)
+            {
+                // A late rig swap changes both the UI projection and the tracked-ray origin.
+                if (panel.IsGalleryModePicker) OpenGalleryModes();
+                else if (panel.IsQuickAudio)
+                {
+                    EnsureXRUIEventSystem();
+                    panel.ShowAudioQuick(eyes.transform, BackScene, desktop);
+                }
+                else OpenPage(panel.CurrentPage);
+            }
+        }
+        if (awaitGalleryChoice)
+        {
+            if (GalleryExperience.HasChosen)
+            {
+                awaitGalleryChoice = false;
+                if (panel != null && panel.IsGalleryModePicker) panel.Hide();
+            }
+            else if (!leaving && !SceneFader.IsFading && Time.frameCount >= galleryReadyFrame &&
+                     eyes != null && eyes.isActiveAndEnabled && !IsOpen)
+                OpenGalleryModes();
         }
         bool open = desktop && ModalOpen;
         if (open && !wasOpenOnDesktop) { lockBeforeMenu = Cursor.lockState; visibleBeforeMenu = Cursor.visible; }
@@ -215,12 +256,17 @@ public class PlayerMenu : MonoBehaviour
             if (desktop && system.GetComponent<BaseInputModule>() != null) return;
             xr = system.gameObject.AddComponent<XRUIInputModule>();
         }
-        if (desktop) return;
+        xr.uiCamera = eyes;
+        if (desktop)
+        {
+            xr.enableMouseInput = true;
+            if (system.currentInputModule == null) xr.enabled = true;
+            return;
+        }
         foreach (var module in system.GetComponents<BaseInputModule>())
             if (module != xr && module.enabled) module.enabled = false;
         xr.enabled = true;
         xr.enableXRInput = true;
-        xr.uiCamera = eyes;
     }
     public void PreparePanelInput() { if (ResolveCamera()) EnsureXRUIEventSystem(); }
 }

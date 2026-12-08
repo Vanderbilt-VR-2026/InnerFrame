@@ -300,6 +300,7 @@ namespace InnerFrame.AlmondStudio
                 guides.Build(branches, glow, guideDot);
             }
             else guides.Build(new AS_Branch[0], glow, guideDot);   // the brush's beam only
+            guides.BuildBrushCue(brush.transform, ink);   // which brush to take: this one, not the two on the table
 
             // the Tripo tree placed by hand in the scene, with its blossoms (Tools > ... > Scatter Blossoms On Selected Tree)
             AS_Blossoms blossoms = null;

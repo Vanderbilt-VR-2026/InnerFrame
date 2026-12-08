@@ -22,16 +22,19 @@ namespace InnerFrame.Gallery
         [Tooltip("Metres: the menu closes when the player's head is farther than this from the canvas.")] public float closeDistance = 5f;
 
         [Header("Almond Blossom's blank frame (Serena, 2026-11-17; set by Build Layout)")]
-        [Tooltip("A primed, white canvas until the player has been through Almond Studio (PaintingNames.AlmondPaintedPref). " +
+        [Tooltip("The mystery canvas (blankImage) until the player has been through Almond Studio (PaintingNames.AlmondPaintedPref). " +
                  "Then Almond Blossom appears on it from the branches' base out, once (AlmondRevealedPref), and stays; its Enter " +
                  "then leads into the studio too. Its wall label carries a Vincent quote and says where to find it until then.")]
         public bool blankUntilPainted;
-        [Tooltip("The blank canvas: a primed canvas's cream (Almond Studio fades to the same colour, AS_Layout.leaveCream).")]
+        [Tooltip("The mystery canvas shown in the frame until then (Cici, 2026-12-08): a Texture2D in Resources, loaded at run time " +
+                 "(Assets/Art/Gallery/Paintings/Resources/AlmondBlossom_Mystery.png). Missing: a primed canvas in blankCream.")]
+        public string blankImage = "AlmondBlossom_Mystery";
+        [Tooltip("The blank canvas if blankImage is missing: a primed canvas's cream (Almond Studio fades to the same colour, AS_Layout.leaveCream).")]
         public Color blankCream = new Color(0.96f, 0.94f, 0.89f);
         [Tooltip("Coming back from the studio you stand this far in front of the canvas, metres: the frame then fills about as much of your view as the window did.")]
         public float arriveDistance = 2.3f;
         [Tooltip("After the fade-in (or once you look at it), seconds before it starts to appear.")] public float revealDelay = 1.2f;
-        [Tooltip("Seconds for the painting to come through the cream, from revealFrom out.")] public float revealSeconds = 5f;
+        [Tooltip("Seconds for the painting to come out of the mystery canvas, from revealFrom out.")] public float revealSeconds = 5f;
         [Tooltip("Where it starts, as a fraction of the canvas (0, 0 bottom left): where Almond Blossom's thick branch comes in.")]
         public Vector2 revealFrom = new Vector2(0f, 0.25f);
         public string blankTitle = "?";
@@ -40,9 +43,9 @@ namespace InnerFrame.Gallery
         [TextArea(2, 4)] public string blankHint = "This canvas is still waiting.\nStep into Window in the Studio\nto find out what belongs here.";
         [TextArea(2, 4)] public string blankQuote = "\u201cThere is nothing more truly artistic than to love people.\u201d\n\u2014 Vincent to Theo, Arles, 1888";
         [Tooltip("The wall label's tab while it's blank, after the number (\"4 · To discover\").")] public string blankTab = "To discover";
-        [Tooltip("Written on the blank canvas itself, as if in paint (Serena, 2026-11-17): the way in, big enough to read from across the room. " +
-                 "ASCII only: the brush font's atlas has nothing else.")]
-        [TextArea(2, 4)] public string canvasWords = "This canvas is still waiting...\nStep into Window in the Studio\nto find out what belongs here.";
+        [Tooltip("Written on the blank canvas itself, as if in paint (Serena, 2026-11-17). Empty since 2026-12-08: the mystery canvas " +
+                 "has its title and the way in painted into the image. ASCII only: the brush font's atlas has nothing else.")]
+        [TextArea(2, 4)] public string canvasWords = "";
         [Tooltip("The words' paint: a warm brown on the cream.")] public Color canvasInk = new Color(0.38f, 0.25f, 0.15f);
         [Tooltip("A TMP font asset in Resources: the Entrance's Caveat Brush (SIL OFL). Missing: the wall label's font.")] public string canvasFont = "Entrance/BrushFontHD";
         [Tooltip("The share of the canvas the words may fill (width, height).")] public Vector2 canvasWordsArea = new Vector2(0.78f, 0.6f);
@@ -157,14 +160,17 @@ namespace InnerFrame.Gallery
         // ------------------------------------------------------------------------------------------------ the blank frame
         // Almond Studio (AS_Game) ends every visit on the window in full bloom, fading to cream; the Gallery comes out of
         // the same cream with you in front of this frame (PaintingNames.LeftAlmondStudio), and the first time, Almond
-        // Blossom comes through the cream on it. Build Layout leaves the canvas, title and wall label as the painting's;
-        // until it has been painted they are swapped here at load (outside Play the scene shows the painting).
+        // Blossom comes out of the mystery canvas on it. Build Layout leaves the canvas, title and wall label as the
+        // painting's; until it has been painted they are swapped here at load (outside Play the scene shows the painting).
 
         // The wall label's parts, named as on The Bedroom's card it was copied from (GalleryLayoutSetup.FillCopy)
         const string CardsRoot = "Cici Artwork Cards";
+        // The veil's grid: its alpha is drawn per vertex at this resolution (cells across, up), as the 64 x 48 mask was
+        const int WashW = 64, WashH = 48;
         Material paintedMaterial, blankMaterial, washMaterial;
-        Texture2D washMask;
-        Color32[] washPixels;
+        Texture2D blankTexture;
+        Mesh washMesh;
+        Color32[] washColours;
         GameObject wash;
         TMPro.TextMeshPro words;
         string paintedTitle, paintedCaption;
@@ -178,6 +184,11 @@ namespace InnerFrame.Gallery
             bool revealed = PlayerPrefs.GetInt(PaintingNames.AlmondRevealedPref, 0) == 1;
             bool back = PaintingNames.TakeLeftAlmondStudio();
             paintedMaterial = canvas.sharedMaterial;
+            if (!(painted && revealed) && !string.IsNullOrEmpty(blankImage))   // only while it can still be seen
+            {
+                blankTexture = Resources.Load<Texture2D>(blankImage);
+                if (blankTexture == null) Debug.LogWarning($"[Gallery] {name}: no Resources/{blankImage} texture; the blank frame is a cream canvas", this);
+            }
             paintedTitle = title;
             paintedCaption = caption;
             ReadCard();
@@ -191,7 +202,7 @@ namespace InnerFrame.Gallery
         {
             if (blankMaterial != null) Destroy(blankMaterial);
             if (washMaterial != null) Destroy(washMaterial);
-            if (washMask != null) Destroy(washMask);
+            if (washMesh != null) Destroy(washMesh);
         }
 
         /// <summary>You stand arriveDistance in front of the canvas, facing it (under the fade-in; again a frame later,
@@ -207,8 +218,8 @@ namespace InnerFrame.Gallery
             NetworkSession.PutPlayer(at, yaw);
         }
 
-        /// <summary>The blank state: lit, a cream canvas under the spotlight like the others (never painted); or not lit,
-        /// the painting under an unlit cream veil the colour of the fade (the reveal follows).</summary>
+        /// <summary>The blank state: lit, the mystery canvas under the spotlight like the others (never painted); or not lit,
+        /// the painting under an unlit veil of the mystery canvas (the reveal follows). Without blankImage, cream.</summary>
         void ShowBlank(bool lit)
         {
             Blank = true;
@@ -219,7 +230,10 @@ namespace InnerFrame.Gallery
             MakeWords();
             if (lit)
             {
-                blankMaterial = new Material(paintedMaterial) { mainTexture = Texture2D.whiteTexture, color = blankCream };
+                // the painting's own material (URP Lit, white) with the mystery canvas in place of the painting
+                blankMaterial = new Material(paintedMaterial);
+                if (blankTexture != null) blankMaterial.mainTexture = blankTexture;
+                else { blankMaterial.mainTexture = Texture2D.whiteTexture; blankMaterial.color = blankCream; }
                 canvas.sharedMaterial = blankMaterial;
             }
             else MakeWash();
@@ -240,7 +254,7 @@ namespace InnerFrame.Gallery
                     if (other != this && other.entrance != null && other.entrance.targetScene == PaintingNames.AlmondStudio) { entrance = other.entrance; break; }
         }
 
-        /// <summary>Once the fade-in is over and you are looking at it, the painting comes through the cream from
+        /// <summary>Once the fade-in is over and you are looking at it, the painting comes out of the mystery canvas from
         /// revealFrom out, with a ragged edge; then it is remembered.</summary>
         IEnumerator Reveal()
         {
@@ -249,7 +263,7 @@ namespace InnerFrame.Gallery
             // the words go first, then the painting comes through
             for (float t = 0f; words != null && t < 1.2f; t += Time.deltaTime) { words.alpha = 1f - t / 1.2f; yield return null; }
             if (words != null) Destroy(words.gameObject);
-            var aspect = new Vector2(washMask.width, washMask.height).normalized;
+            var aspect = new Vector2(WashW, WashH).normalized;
             float far = 0f;
             foreach (var corner in new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one })
                 far = Mathf.Max(far, Vector2.Scale(corner - revealFrom, aspect).magnitude);
@@ -274,20 +288,50 @@ namespace InnerFrame.Gallery
             return to.magnitude < 6f && Vector3.Angle(cam.transform.forward, to) < 30f;
         }
 
-        /// <summary>The veil: an unlit quad just in front of the canvas, cream, its alpha a small mask redrawn each frame.</summary>
+        /// <summary>The veil: an unlit grid just in front of the canvas showing the mystery canvas (cream without it), its
+        /// alpha drawn per vertex each frame (Sprites/Default multiplies the texture by the vertex colour), so the painting
+        /// comes out of the mystery canvas itself.</summary>
         void MakeWash()
         {
             canvas.sharedMaterial = paintedMaterial;
-            const int w = 64, h = 48;
-            washMask = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "Blank frame veil" };
-            washPixels = new Color32[w * h];
-            for (int i = 0; i < washPixels.Length; i++) washPixels[i] = new Color32(255, 255, 255, 255);
-            washMask.SetPixels32(washPixels);
-            washMask.Apply(false);
-            washMaterial = new Material(Shader.Find("Sprites/Default")) { mainTexture = washMask, color = blankCream, renderQueue = 2990 };   // under the words
-            wash = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Destroy(wash.GetComponent<Collider>());   // the pointer's ray goes on to the canvas
-            wash.name = "Blank frame veil";
+            // a grid laid out as Unity's Quad: 1 x 1 in x and y, facing -z, uv (0, 0) at the bottom left
+            int nx = WashW + 1, ny = WashH + 1;
+            var vertices = new Vector3[nx * ny];
+            var uvs = new Vector2[nx * ny];
+            washColours = new Color32[nx * ny];
+            for (int y = 0; y < ny; y++)
+                for (int x = 0; x < nx; x++)
+                {
+                    int i = y * nx + x;
+                    uvs[i] = new Vector2((float)x / WashW, (float)y / WashH);
+                    vertices[i] = new Vector3(uvs[i].x - 0.5f, uvs[i].y - 0.5f, 0f);
+                    washColours[i] = new Color32(255, 255, 255, 255);
+                }
+            var triangles = new int[WashW * WashH * 6];
+            for (int y = 0, t = 0; y < WashH; y++)
+                for (int x = 0; x < WashW; x++)
+                {
+                    int i = y * nx + x;
+                    triangles[t++] = i; triangles[t++] = i + nx; triangles[t++] = i + 1;
+                    triangles[t++] = i + 1; triangles[t++] = i + nx; triangles[t++] = i + nx + 1;
+                }
+            washMesh = new Mesh { name = "Blank frame veil" };
+            washMesh.MarkDynamic();
+            washMesh.vertices = vertices;
+            washMesh.uv = uvs;
+            washMesh.colors32 = washColours;
+            washMesh.triangles = triangles;
+            washMesh.RecalculateNormals();
+            washMesh.RecalculateBounds();
+            washMaterial = new Material(Shader.Find("Sprites/Default"))
+            {
+                mainTexture = blankTexture != null ? blankTexture : Texture2D.whiteTexture,
+                color = blankTexture != null ? Color.white : blankCream,
+                renderQueue = 2990,   // under the words
+            };
+            wash = new GameObject("Blank frame veil");   // no collider: the pointer's ray goes on to the canvas
+            wash.AddComponent<MeshFilter>().sharedMesh = washMesh;
+            wash.AddComponent<MeshRenderer>();
             wash.transform.SetParent(transform, true);
             var b = canvas.bounds;
             var right = transform.right;
@@ -334,18 +378,17 @@ namespace InnerFrame.Gallery
         /// made ragged by a little noise.</summary>
         void Paint(float front, float soft, float ragged)
         {
-            int w = washMask.width, h = washMask.height;
-            var aspect = new Vector2(w, h).normalized;
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
+            int nx = WashW + 1, ny = WashH + 1;
+            var aspect = new Vector2(WashW, WashH).normalized;
+            for (int y = 0; y < ny; y++)
+                for (int x = 0; x < nx; x++)
                 {
-                    var uv = new Vector2((x + 0.5f) / w, (y + 0.5f) / h);
+                    var uv = new Vector2((float)x / WashW, (float)y / WashH);
                     float d = Vector2.Scale(uv - revealFrom, aspect).magnitude + ragged * Mathf.PerlinNoise(uv.x * 5f + 3.1f, uv.y * 5f + 7.7f);
                     float a = Mathf.Clamp01((d - front + soft) / soft);
-                    washPixels[y * w + x].a = (byte)(a * 255f);
+                    washColours[y * nx + x].a = (byte)(a * 255f);
                 }
-            washMask.SetPixels32(washPixels);
-            washMask.Apply(false);
+            washMesh.colors32 = washColours;
         }
 
         /// <summary>The wall label's words as Build Layout left them (the painting's), and the blank frame's.</summary>

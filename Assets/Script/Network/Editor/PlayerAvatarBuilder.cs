@@ -166,8 +166,9 @@ public static class PlayerAvatarBuilder
         return true;
     }
 
-    // bodies whose own first-person forearms show skin only, no sleeve or cuff (the Girl's lace looks messy that close)
-    static readonly string[] BareForearms = { "Avatar_Girl" };
+    // bodies whose own first-person forearms show skin only, no sleeve or cuff. None now: the T-pose Girl's whole cuff
+    // (red frill and lace) reads as a sleeve end, while cutting to skin kept the lace (light and warm, so "skin") as shards.
+    static readonly string[] BareForearms = { };
 
     // the base colour as a CPU copy (the imported texture isn't readable)
     static Texture2D BaseColor(string name)

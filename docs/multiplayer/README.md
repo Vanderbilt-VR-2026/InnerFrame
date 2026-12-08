@@ -123,11 +123,11 @@ models. `PlayerViewArms` creates itself (nothing goes in a scene), finds the sce
   sleeve's cut edge at the shoulder. It is drawn with a forearms-only copy of the body's mesh
   (`Avatars/<name>_Forearms.asset`, `PlayerAvatarRig.forearms`, cut by **Build Player Avatars**: the triangles skinned
   at least 90 % to a forearm and hand), so the upper sleeve doesn't bunch up at the elbow and no stray strip of jacket
-  stretches to the folded body. The cut end is an open sleeve. The Girl's is cut to bare skin (her lace cuffs were
-  too spiky to look at that close): her patches of 25 or more triangles whose base colour isn't skin are left out too (a smaller
-  off-colour spot on her skin stays, so it isn't a hole)
-  (`PlayerAvatarBuilder.BareForearms`), so her forearms end in an open tube of skin. The body hangs from your eyes, so crouching keeps the
-  elbows under them;
+  stretches to the folded body. The cut end is an open sleeve. The Girl's flared cuff (red frill and lace, hanging from
+  the elbow) is weighted wholly to the forearm in her Blender build, so her forearms end in the whole cuff, as others
+  see it. (`PlayerAvatarBuilder.BareForearms` can cut a body's forearms to bare skin instead: its patches of 25 or more
+  triangles whose base colour isn't skin are left out. No body uses it now; on the Girl it left her lace as pale
+  shards.) The body hangs from your eyes, so crouching keeps the elbows under them;
 - hides each controller's XR Interaction Toolkit model (the child holding `UniversalController`) while the arms
   show. An arm whose controller is switched off (hand tracking, a controller asleep) folds away with the body.
 
@@ -135,7 +135,7 @@ It works offline too: it doesn't need the Photon room. No XR Origin (the Editor'
 models as they were. `PlayerViewArms.Enabled = false` brings the controllers back within half a second. The Boy's
 hands keep the standing pose's open fingers and the Girl's body has no finger bones, so neither hand closes around
 the controller. The arms are the body's length: a controller held further out than the body can reach (about 45 cm
-in front of the Boy's eyes) leaves the hand a little short of it. The Girl's spiky lace cuffs are in her model.
+in front of the Boy's eyes) leaves the hand a little short of it.
 
 Check (close Unity first, or use **InnerFrame → Multiplayer → Test Your Own Arms**):
 

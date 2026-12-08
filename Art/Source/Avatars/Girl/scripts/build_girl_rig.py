@@ -403,6 +403,23 @@ for v in range(len(co)):
         W[v] = normalize(d); n_sl += 1
 print(f'[weights] sleeves/hands limited to their arm on {n_sl} verts')
 
+# 2b) the flared cuff (frill and lace), which hangs from the elbow over the forearm, moves with the forearm as one
+#     piece: no upper-arm weight from where it starts. Split between the two bones, half of it stayed behind when the
+#     elbow bent, and your own first-person forearms (PlayerAvatarArmWeights.Forearms: triangles at least 90% forearm
+#     and hand) kept only part of it.
+CUFF_X = stretch_x(0.148) * HEIGHT     # where the cuff starts, as modelled at x 0.148 (unit), moved with the arm
+n_cuff = 0
+for v in range(len(co)):
+    p = co[v]
+    if abs(p.x) >= CUFF_X and p.z > 0.66 * HEIGHT:
+        side = 'Left' if p.x > 0 else 'Right'
+        d = dict(W[v])
+        up = d.pop(f'{side}UpperArm', 0.0) + d.pop(f'{side}Shoulder', 0.0)
+        if up > 0:
+            d[f'{side}LowerArm'] = d.get(f'{side}LowerArm', 0.0) + up
+            W[v] = normalize(d); n_cuff += 1
+print(f'[weights] cuffs moved onto the forearm on {n_cuff} verts')
+
 # 3) skirt region of the main dress island: procedural weights on the skirt chains
 WAIST_Z = 0.640 * HEIGHT     # above: automatic weights
 BLEND_Z = 0.580 * HEIGHT     # between BLEND_Z and WAIST_Z: blend auto -> skirt

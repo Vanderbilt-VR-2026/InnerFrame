@@ -75,6 +75,8 @@ namespace InnerFrame.CafeTerrace.EditorTools
             m.SetOverrideTag("RenderType", "Transparent");
             m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             m.SetShaderPassEnabled("DepthOnly", false); m.SetShaderPassEnabled("ShadowCaster", false);
+            // URP sets a material's queue again from _QueueOffset whenever it validates it (on import): give it both
+            m.SetFloat("_QueueOffset", queue - (int)RenderQueue.Transparent);
             m.renderQueue = queue;
         }
 

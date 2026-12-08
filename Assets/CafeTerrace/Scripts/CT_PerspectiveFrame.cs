@@ -92,6 +92,7 @@ namespace InnerFrame.CafeTerrace
             Target = target;
             this.metresToWorld = Mathf.Max(0.0001f, metresToWorld);
             Bound = true;
+            Listen();
         }
 
         /// <summary>The view the picture was rendered from: its rotation in the world, its vertical field of view and
@@ -122,11 +123,10 @@ namespace InnerFrame.CafeTerrace
             return Mathf.Clamp01(near * turned);
         }
 
-        void OnEnable()
-        {
-            Carry.PlantedAt += OnPlanted;
-            Show();
-        }
+        void OnEnable() { Listen(); Show(); }
+
+        // also from Bind: in edit mode (the checks) OnEnable does not run
+        void Listen() { Carry.PlantedAt -= OnPlanted; Carry.PlantedAt += OnPlanted; }
 
         void OnDisable() => Carry.PlantedAt -= OnPlanted;
 

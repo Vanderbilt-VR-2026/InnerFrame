@@ -10,7 +10,7 @@ namespace InnerFrame.CafeTerrace
     /// itself. In every other scene it does nothing. If the scene has no CT_Bootstrap, no layout or no world yet, it
     /// switches itself off quietly.
     /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose, PainterPose, the painting view), stands the
-    /// frame beside Vincent and tells it where the painter stood.
+    /// frame beside Vincent, tells it where the painter stood and starts the steps around it (CT_FrameQuest).
     /// Lengths are PLAYER metres, multiplied by the layout's rigScale here and nowhere else.
     /// </summary>
     public class CT_FrameBootstrap : MonoBehaviour
@@ -26,6 +26,7 @@ namespace InnerFrame.CafeTerrace
         public CT_Bootstrap Cafe { get; private set; }
         public CT_FrameCarry Frame { get; private set; }
         public CT_PerspectiveFrame Window { get; private set; }
+        public CT_FrameQuest Quest { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -97,6 +98,11 @@ namespace InnerFrame.CafeTerrace
                 foreach (var own in origin.GetComponentsInChildren<Collider>(true))
                     foreach (var c in frame.GetComponentsInChildren<Collider>(true))
                         Physics.IgnoreCollision(own, c, true);
+            if (Window != null)
+            {
+                Quest = gameObject.AddComponent<CT_FrameQuest>();
+                Quest.Bind(Window, cafe.Vincent);
+            }
             return Frame = frame;
         }
     }

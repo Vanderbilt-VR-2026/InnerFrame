@@ -9,7 +9,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 namespace InnerFrame.CafeTerrace.EditorTools
 {
     /// <summary>
-    /// Builds the perspective frame's materials and its prefab (Resources/CT_PerspectiveFrame.prefab, loaded by
+    /// Builds the perspective frame's picture, its materials and its prefab (Resources/CT_PerspectiveFrame.prefab, loaded by
     /// CT_FrameBootstrap) from the model and the wire texture. Nothing is placed by hand, as in the rest of the scene.
     /// Menu: Tools > InnerFrame > Cafe Terrace > Perspective Frame > Build Prefab (it makes the assets first).
     /// Batch: Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.EditorTools.CT_FrameSetup.BuildBatch -quit
@@ -26,6 +26,12 @@ namespace InnerFrame.CafeTerrace.EditorTools
 
         public const string MaterialsDir = CT_FrameAssets.Root + "/Materials";
         public const string FrameMaterialPath = MaterialsDir + "/CT_Frame.mat", WiresMaterialPath = MaterialsDir + "/CT_FrameWires.mat";
+        public const string WindowMaterialPath = MaterialsDir + "/CT_FrameWindow.mat";
+        public const string PaintingPath = CT_FrameAssets.Root + "/Textures/CT_FramePainting.png";
+        public const int PaintingMaxSize = 2048;
+        // What the edit-mode render must leave out besides the view's own list: the crowd stands in its bind pose
+        // (arms out) until Play animates it, and people frozen like that are not what the painter saw.
+        public static readonly string[] PaintingAlsoHides = { "CT_CafeCrowd" };
         public const string PrefabPath = CT_FrameAssets.Root + "/Resources/" + CT_FrameBootstrap.PrefabName + ".prefab";
 
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Build Prefab")]
@@ -45,7 +51,14 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 m.SetTexture("_BaseMap", Load<Texture2D>(CT_FrameAssets.WiresPath));
                 m.SetColor("_BaseColor", WiresTint);
             });
-            BuildPrefab(frame, wires);
+            RenderPainting();
+            var picture = Material(WindowMaterialPath, "InnerFrame/CafeTerrace/FrameWindow", m =>
+            {
+                m.SetTexture("_BaseMap", Load<Texture2D>(PaintingPath));
+                m.SetFloat("_Alpha", 0f);   // CT_PerspectiveFrame sets it, and the view, at runtime
+                m.renderQueue = OverlayQueue;
+            });
+            BuildPrefab(frame, wires, picture);
             AssetDatabase.SaveAssets();
             Debug.Log($"[CT Frame] prefab ready: {PrefabPath}");
         }
@@ -65,7 +78,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
             m.renderQueue = queue;
         }
 
-        static void BuildPrefab(Material frame, Material wires)
+        static void BuildPrefab(Material frame, Material wires, Material picture)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
             bool exists = File.Exists(PrefabPath);
@@ -87,7 +100,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
             var quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");   // 1 x 1, seen from -Z: the holder's side
             var window = Child(root, "Window");
             var overlay = Quad(window, "Overlay", quad, OverlayZ);
-            overlay.sharedMaterial = null; overlay.enabled = false;   // the painting: CT_PerspectiveFrame gives it its material
+            overlay.sharedMaterial = picture; overlay.enabled = false;   // the picture: CT_PerspectiveFrame turns it on with its strength
             Quad(window, "Wires", quad, WiresZ).sharedMaterial = wires;
 
             // the hand holds the lower cross-bar; the frame stands upright above it, the opening ahead of the hand
@@ -113,8 +126,38 @@ namespace InnerFrame.CafeTerrace.EditorTools
             var carry = Comp<CT_FrameCarry>(root);
             carry.plantAnchor = anchor.transform;
 
+            Comp<CT_PerspectiveFrame>(root).overlay = overlay;
+
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             if (exists) PrefabUtility.UnloadPrefabContents(root); else UnityEngine.Object.DestroyImmediate(root);
+        }
+
+        /// <summary>The picture in the opening: the layout's "painting" view (the painter's own eye), rendered by CT_Shots
+        /// from the scene as built, so it shows exactly the geometry the visitor stands in. Our render, not the canvas.</summary>
+        static void RenderPainting()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene(CT_Setup.ScenePath, UnityEditor.SceneManagement.OpenSceneMode.Single);
+            var cafe = UnityEngine.Object.FindAnyObjectByType<CT_Bootstrap>();
+            if (cafe == null) throw new Exception("[CT Frame] No CT_Bootstrap in " + CT_Setup.ScenePath);
+            var shot = cafe.layout.shots.FirstOrDefault(s => s.name == CT_FrameBootstrap.PaintingShot);
+            if (shot.name != CT_FrameBootstrap.PaintingShot) throw new Exception($"[CT Frame] The layout has no \"{CT_FrameBootstrap.PaintingShot}\" view");
+            var world = cafe.BuildWorld();
+            foreach (string name in PaintingAlsoHides) { var t = world.Find(name); if (t != null) t.gameObject.SetActive(false); }
+            byte[] png = CT_Shots.RenderShot(cafe.layout, world, shot);
+            UnityEngine.Object.DestroyImmediate(world.gameObject);
+            if (Application.isBatchMode)   // drop the scene unsaved, as CT_Shots does
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            if (!File.Exists(PaintingPath) || !File.ReadAllBytes(PaintingPath).SequenceEqual(png)) File.WriteAllBytes(PaintingPath, png);
+            AssetDatabase.Refresh();
+            var i = AssetImporter.GetAtPath(PaintingPath) as TextureImporter;
+            i.textureType = TextureImporterType.Default; i.sRGBTexture = true; i.alphaSource = TextureImporterAlphaSource.None;
+            i.mipmapEnabled = true; i.filterMode = FilterMode.Trilinear; i.wrapMode = TextureWrapMode.Clamp;
+            i.npotScale = TextureImporterNPOTScale.None;   // keep the view's own proportions (1122 x 1402)
+            i.maxTextureSize = PaintingMaxSize; i.textureCompression = TextureImporterCompression.Compressed;
+            var android = i.GetPlatformTextureSettings("Android");
+            android.overridden = true; android.format = TextureImporterFormat.ASTC_6x6; android.maxTextureSize = PaintingMaxSize;   // as the set's surfaces
+            i.SetPlatformTextureSettings(android);
+            i.SaveAndReimport();
         }
 
         static MeshRenderer Quad(GameObject parent, string name, Mesh quad, float z)

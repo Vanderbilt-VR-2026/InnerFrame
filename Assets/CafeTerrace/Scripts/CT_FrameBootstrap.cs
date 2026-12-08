@@ -9,13 +9,15 @@ namespace InnerFrame.CafeTerrace
     /// knowing about it: it adds itself when the scene called CafeTerrace has loaded, the way NetworkSession creates
     /// itself. In every other scene it does nothing. If the scene has no CT_Bootstrap, no layout or no world yet, it
     /// switches itself off quietly.
-    /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose) and stands the frame beside Vincent.
+    /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose, PainterPose, the painting view), stands the
+    /// frame beside Vincent and tells it where the painter stood.
     /// Lengths are PLAYER metres, multiplied by the layout's rigScale here and nowhere else.
     /// </summary>
     public class CT_FrameBootstrap : MonoBehaviour
     {
         public const string SceneName = "CafeTerrace";
         public const string PrefabName = "CT_PerspectiveFrame";   // Assets/CafeTerrace/Resources
+        public const string PaintingShot = "painting";            // CT_Layout.shots: the painter's own eye
 
         [Tooltip("Player metres from Vincent's feet, in his own frame (x to his right, z the way he faces: the door). " +
                  "In front of him and to his left: seen on arriving, clear of him, of the easel and of the painter's spot.")]
@@ -23,6 +25,7 @@ namespace InnerFrame.CafeTerrace
 
         public CT_Bootstrap Cafe { get; private set; }
         public CT_FrameCarry Frame { get; private set; }
+        public CT_PerspectiveFrame Window { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -72,6 +75,21 @@ namespace InnerFrame.CafeTerrace
                 return null;
             }
             frame.Bind(m, rest);
+
+            Window = frame.GetComponent<CT_PerspectiveFrame>();
+            if (Window != null)
+            {
+                Window.Bind(cafe.PainterPose, m);
+                // the picture's own view: the record of the layout that CT_Shots rendered it from, so the two cannot drift
+                var shot = System.Array.Find(cafe.layout.shots, s => s.name == PaintingShot);
+                if (shot.name == PaintingShot && shot.height > 0)
+                    Window.SetView(Quaternion.Euler(-shot.pitch, shot.yaw, 0f), shot.verticalFov, shot.width / (float)shot.height);
+                else
+                {
+                    Debug.LogWarning($"[CT] The layout has no \"{PaintingShot}\" view: the frame's picture uses the painter's heading and a guess.", this);
+                    Window.SetView(cafe.PainterPose.rotation, 65f, 0.8f);
+                }
+            }
 
             // A frame carried in front of the body must not stop the body from walking.
             var origin = FindAnyObjectByType<XROrigin>();

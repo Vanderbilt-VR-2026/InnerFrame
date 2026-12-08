@@ -72,39 +72,60 @@ namespace InnerFrame.CafeTerrace.EditorTools
             int materials = world.GetComponentsInChildren<MeshRenderer>(true).SelectMany(r => r.sharedMaterials).Distinct().Count();
             Debug.Log($"CT_COUNT|triangles {tris}|renderers {renderers}|material slots (draw calls at most, before batching) {slots}|materials {materials}");
 
-            var camGo = new GameObject("CT_ShotCamera");
-            var cam = camGo.AddComponent<Camera>();
+            var cam = NewCamera(layout);
+            foreach (var shot in layout.shots)
+            {
+                string path = Path.Combine(outDir, shot.name + ".png");
+                Render(cam, layout, world, shot, path);
+                Debug.Log("CT_SHOT|" + path);
+            }
+            UnityEngine.Object.DestroyImmediate(cam.gameObject);
+            UnityEngine.Object.DestroyImmediate(world.gameObject);
+            if (Application.isBatchMode) EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);   // drop it unsaved
+        }
+        /// <summary>One of the layout's views of a world already built (CT_Bootstrap.BuildWorld), as PNG bytes: the same
+        /// camera and settings as the check views. For the perspective frame's picture (CT_FrameSetup).</summary>
+        public static byte[] RenderShot(CT_Layout layout, Transform world, CT_Layout.Shot shot)
+        {
+            var cam = NewCamera(layout);
+            byte[] png = Render(cam, layout, world, shot, null);
+            UnityEngine.Object.DestroyImmediate(cam.gameObject);
+            return png;
+        }
+
+        static Camera NewCamera(CT_Layout layout)
+        {
+            var cam = new GameObject("CT_ShotCamera").AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = layout.skyHorizon;
             cam.nearClipPlane = 0.05f; cam.farClipPlane = 1000f;
             cam.allowHDR = false;
-            foreach (var shot in layout.shots)
-            {
-                var hidden = world.GetComponentsInChildren<Transform>(true)
-                    .Where(t => shot.hide.Any(h => t.name.StartsWith(h)) && t.gameObject.activeSelf).Select(t => t.gameObject).ToArray();
-                foreach (var go in hidden) go.SetActive(false);
-                cam.transform.SetPositionAndRotation(CT_Layout.ToUnity(shot.position) * layout.worldScale, Quaternion.Euler(-shot.pitch, shot.yaw, 0f));
-                cam.fieldOfView = shot.verticalFov;
-                var rt = new RenderTexture(shot.width, shot.height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
-                cam.targetTexture = rt;
-                cam.Render();
-                RenderTexture.active = rt;
-                var tex = new Texture2D(shot.width, shot.height, TextureFormat.RGB24, false);
-                tex.ReadPixels(new Rect(0, 0, shot.width, shot.height), 0, 0);
-                tex.Apply();
-                string path = Path.Combine(outDir, shot.name + ".png");
-                File.WriteAllBytes(path, tex.EncodeToPNG());
-                RenderTexture.active = null;
-                cam.targetTexture = null;
-                rt.Release();
-                UnityEngine.Object.DestroyImmediate(rt);
-                UnityEngine.Object.DestroyImmediate(tex);
-                foreach (var go in hidden) go.SetActive(true);
-                Debug.Log("CT_SHOT|" + path);
-            }
-            UnityEngine.Object.DestroyImmediate(camGo);
-            UnityEngine.Object.DestroyImmediate(world.gameObject);
-            if (Application.isBatchMode) EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);   // drop it unsaved
+            return cam;
+        }
+
+        static byte[] Render(Camera cam, CT_Layout layout, Transform world, CT_Layout.Shot shot, string path)
+        {
+            var hidden = world.GetComponentsInChildren<Transform>(true)
+                .Where(t => shot.hide.Any(h => t.name.StartsWith(h)) && t.gameObject.activeSelf).Select(t => t.gameObject).ToArray();
+            foreach (var go in hidden) go.SetActive(false);
+            cam.transform.SetPositionAndRotation(CT_Layout.ToUnity(shot.position) * layout.worldScale, Quaternion.Euler(-shot.pitch, shot.yaw, 0f));
+            cam.fieldOfView = shot.verticalFov;
+            var rt = new RenderTexture(shot.width, shot.height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(shot.width, shot.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, shot.width, shot.height), 0, 0);
+            tex.Apply();
+            byte[] png = tex.EncodeToPNG();
+            if (path != null) File.WriteAllBytes(path, png);
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            rt.Release();
+            UnityEngine.Object.DestroyImmediate(rt);
+            UnityEngine.Object.DestroyImmediate(tex);
+            foreach (var go in hidden) go.SetActive(true);
+            return png;
         }
     }
 }

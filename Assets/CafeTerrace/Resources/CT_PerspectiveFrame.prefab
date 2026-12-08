@@ -292,6 +292,7 @@ GameObject:
   - component: {fileID: 7508542055788358733}
   - component: {fileID: 2751802558543229276}
   - component: {fileID: 2064141075066040386}
+  - component: {fileID: 5791266438930163151}
   m_Layer: 0
   m_Name: CT_PerspectiveFrame
   m_TagString: Untagged
@@ -490,6 +491,41 @@ MonoBehaviour:
   plantAnchor: {fileID: 2673623015101382907}
   plantReach: 1.5
   returnSeconds: 0.6
+--- !u!114 &5791266438930163151
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4909695179827362221}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4ef4c4ad257340c59f44468dc1db7f3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::InnerFrame.CafeTerrace.CT_PerspectiveFrame
+  ghostAppear: 5
+  ghostHalf: 2.5
+  foundRadius: 0.45
+  foundYawDegrees: 12
+  yawFalloffDegrees: 60
+  yawFloor: 0.35
+  leaveMargin: 0.05
+  leaveYawMargin: 2
+  maxAlpha: 0.9
+  alphaPerSecond: 3
+  overlay: {fileID: 1344540728651711833}
+  OnFound:
+    m_PersistentCalls:
+      m_Calls: []
+  OnLostFound:
+    m_PersistentCalls:
+      m_Calls: []
+  OnPlantedCorrect:
+    m_PersistentCalls:
+      m_Calls: []
+  OnPlantedWrong:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &4989390414322869260
 GameObject:
   m_ObjectHideFlags: 0
@@ -679,7 +715,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 0}
+  - {fileID: 2100000, guid: c4c1570793d09448683e6968c26577fc, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

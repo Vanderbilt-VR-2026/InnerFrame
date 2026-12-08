@@ -30,7 +30,7 @@ namespace InnerFrame.CafeTerrace
 
         /// <summary>World units per player metre: the layout's rigScale. Also the frame's own scale.</summary>
         public float MetresToWorld { get; private set; } = 1f;
-        public bool Held => Grab != null && Grab.isSelected;
+        public bool Held => heldByCode || (Grab != null && Grab.isSelected);
         public bool Planted { get; private set; }
         /// <summary>True from spawn until it is first taken, and again after it has gone back to its rest.</summary>
         public bool AtRest { get; private set; } = true;
@@ -43,7 +43,7 @@ namespace InnerFrame.CafeTerrace
 
         XRGrabInteractable grab;
         Rigidbody body;
-        bool planting, returning;
+        bool planting, returning, heldByCode;
         float returnT;
         Pose returnFrom;
 
@@ -74,7 +74,16 @@ namespace InnerFrame.CafeTerrace
             Grab.activated.RemoveListener(OnTrigger);
         }
 
-        void OnGrabbed(SelectEnterEventArgs _)
+        void OnGrabbed(SelectEnterEventArgs _) => Began();
+        void OnReleased(SelectExitEventArgs _) => Ended();
+        void OnTrigger(ActivateEventArgs _) => TryPlant();
+
+        /// <summary>Takes hold of it without a hand, through the same path as a grab: for the checks, which then move
+        /// it themselves. LetGo ends it.</summary>
+        public void Take() { if (Held) return; heldByCode = true; Began(); }
+        public void LetGo() { if (!heldByCode) return; heldByCode = false; Ended(); }
+
+        void Began()
         {
             returning = false;
             bool wasPlanted = Planted;
@@ -82,14 +91,12 @@ namespace InnerFrame.CafeTerrace
             if (wasPlanted) PulledUp?.Invoke(); else Taken?.Invoke();
         }
 
-        void OnReleased(SelectExitEventArgs _)
+        void Ended()
         {
             if (planting || Planted) return;
             returning = true; returnT = 0f;
             returnFrom = new Pose(transform.position, transform.rotation);
         }
-
-        void OnTrigger(ActivateEventArgs _) => TryPlant();
 
         void Update()
         {
@@ -112,6 +119,7 @@ namespace InnerFrame.CafeTerrace
             if (Grab.isSelected && Grab.interactionManager != null)
                 Grab.interactionManager.CancelInteractableSelection((IXRSelectInteractable)Grab);
             planting = false;
+            heldByCode = false;
             returning = false;
             Place(pose);
             Planted = true; AtRest = false;

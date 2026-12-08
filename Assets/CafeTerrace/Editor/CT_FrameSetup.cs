@@ -1,0 +1,174 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+
+namespace InnerFrame.CafeTerrace.EditorTools
+{
+    /// <summary>
+    /// Builds the perspective frame's materials and its prefab (Resources/CT_PerspectiveFrame.prefab, loaded by
+    /// CT_FrameBootstrap) from the model and the wire texture. Nothing is placed by hand, as in the rest of the scene.
+    /// Menu: Tools > InnerFrame > Cafe Terrace > Perspective Frame > Build Prefab (it makes the assets first).
+    /// Batch: Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.EditorTools.CT_FrameSetup.BuildBatch -quit
+    /// The prefab is in PLAYER metres at scale 1; CT_FrameBootstrap scales it by the layout's rigScale.
+    /// </summary>
+    public static class CT_FrameSetup
+    {
+        // The prop, as Tools~/make_perspective_frame.py builds it (player metres). CT_Checks compares these with the mesh.
+        public const float OpeningWidth = 0.24f, OpeningHeight = 0.32f, Bar = 0.04f, Depth = 0.03f;
+        public const float LegLength = 1.20f, LegThickness = 0.032f, SpikeLength = 0.08f;
+        public const float OverlayZ = -0.005f, WiresZ = 0f;    // the overlay is the nearer of the two to the holder
+        public const int OverlayQueue = 3000, WiresQueue = 3001;   // set, not left to sorting: the wires are drawn over the picture
+        public static readonly Color WiresTint = new Color(0.80f, 0.76f, 0.70f, 0.90f);   // a warm grey
+
+        public const string MaterialsDir = CT_FrameAssets.Root + "/Materials";
+        public const string FrameMaterialPath = MaterialsDir + "/CT_Frame.mat", WiresMaterialPath = MaterialsDir + "/CT_FrameWires.mat";
+        public const string PrefabPath = CT_FrameAssets.Root + "/Resources/" + CT_FrameBootstrap.PrefabName + ".prefab";
+
+        [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Build Prefab")]
+        public static void Build()
+        {
+            CT_FrameAssets.Build();
+            var frame = Material(FrameMaterialPath, "InnerFrame/CafeTerrace/Painted", m =>
+            {
+                // the colour and a fixed soft light are in the vertices (make_perspective_frame.py), as the set's are
+                m.SetFloat("_VertexLight", 1f); m.SetFloat("_LightRange", 4f); m.SetFloat("_TexGain", 1f);
+                m.SetFloat("_Saturation", 1f); m.SetFloat("_Cull", (float)CullMode.Back); m.SetColor("_Tint", Color.white);
+            });
+            var wires = Material(WiresMaterialPath, "Universal Render Pipeline/Unlit", m =>
+            {
+                Transparent(m, WiresQueue);
+                m.SetFloat("_Cull", (float)CullMode.Off);   // Render Face: Both. The reticle is read from either side
+                m.SetTexture("_BaseMap", Load<Texture2D>(CT_FrameAssets.WiresPath));
+                m.SetColor("_BaseColor", WiresTint);
+            });
+            BuildPrefab(frame, wires);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[CT Frame] prefab ready: {PrefabPath}");
+        }
+
+        public static void BuildBatch() => Build();
+
+        /// <summary>URP/Unlit as a see-through surface: alpha blended, no depth written.</summary>
+        public static void Transparent(Material m, int queue)
+        {
+            m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 0f); m.SetFloat("_AlphaClip", 0f);
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One); m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetShaderPassEnabled("DepthOnly", false); m.SetShaderPassEnabled("ShadowCaster", false);
+            m.renderQueue = queue;
+        }
+
+        static void BuildPrefab(Material frame, Material wires)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
+            bool exists = File.Exists(PrefabPath);
+            var root = exists ? PrefabUtility.LoadPrefabContents(PrefabPath) : new GameObject(CT_FrameBootstrap.PrefabName);
+
+            var body = Comp<Rigidbody>(root);
+            body.isKinematic = true; body.useGravity = false;   // carried and planted by code, never dropped
+            var grab = Comp<XRGrabInteractable>(root);
+            // as the Bedroom's kinematic movables (PaintedBedroomMovable.ApplyWeightToGrab): follows the hand, is not thrown
+            grab.movementType = XRBaseInteractable.MovementType.Kinematic;
+            grab.throwOnDetach = false;
+            grab.useDynamicAttach = false;
+
+            var mesh = AssetDatabase.LoadAllAssetsAtPath(CT_FrameAssets.ModelPath).OfType<Mesh>().First();
+            var model = Child(root, "Model");
+            Comp<MeshFilter>(model).sharedMesh = mesh;
+            Plain(Comp<MeshRenderer>(model)).sharedMaterial = frame;
+
+            var quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");   // 1 x 1, seen from -Z: the holder's side
+            var window = Child(root, "Window");
+            var overlay = Quad(window, "Overlay", quad, OverlayZ);
+            overlay.sharedMaterial = null; overlay.enabled = false;   // the painting: CT_PerspectiveFrame gives it its material
+            Quad(window, "Wires", quad, WiresZ).sharedMaterial = wires;
+
+            // the hand holds the lower cross-bar; the frame stands upright above it, the opening ahead of the hand
+            var grip = Child(root, "Grip");
+            grip.transform.localPosition = new Vector3(0f, -(OpeningHeight + Bar) * 0.5f, 0f);
+            grab.attachTransform = grip.transform;
+
+            float tips = OpeningHeight * 0.5f + Bar + LegLength + SpikeLength;
+            var anchor = Child(root, "PlantAnchor");
+            anchor.transform.localPosition = new Vector3(0f, -tips, 0f);
+
+            // one box per bar and per leg; nothing across the opening or between the legs, so a ray passes through
+            var colliders = Child(root, "Colliders");
+            float w = OpeningWidth * 0.5f, h = OpeningHeight * 0.5f, outerW = OpeningWidth + 2f * Bar;
+            Box(colliders, "Bar_Top", new Vector3(0f, h + Bar * 0.5f, 0f), new Vector3(outerW, Bar, Depth));
+            Box(colliders, "Bar_Bottom", new Vector3(0f, -h - Bar * 0.5f, 0f), new Vector3(outerW, Bar, Depth));
+            Box(colliders, "Bar_Left", new Vector3(-w - Bar * 0.5f, 0f, 0f), new Vector3(Bar, OpeningHeight, Depth));
+            Box(colliders, "Bar_Right", new Vector3(w + Bar * 0.5f, 0f, 0f), new Vector3(Bar, OpeningHeight, Depth));
+            float legCentre = -h - Bar - (LegLength + SpikeLength) * 0.5f;
+            Box(colliders, "Leg_Left", new Vector3(-w - Bar * 0.5f, legCentre, 0f), new Vector3(LegThickness, LegLength + SpikeLength, LegThickness));
+            Box(colliders, "Leg_Right", new Vector3(w + Bar * 0.5f, legCentre, 0f), new Vector3(LegThickness, LegLength + SpikeLength, LegThickness));
+
+            var carry = Comp<CT_FrameCarry>(root);
+            carry.plantAnchor = anchor.transform;
+
+            PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
+            if (exists) PrefabUtility.UnloadPrefabContents(root); else UnityEngine.Object.DestroyImmediate(root);
+        }
+
+        static MeshRenderer Quad(GameObject parent, string name, Mesh quad, float z)
+        {
+            var go = Child(parent, name);
+            go.transform.localPosition = new Vector3(0f, 0f, z);
+            go.transform.localScale = new Vector3(OpeningWidth, OpeningHeight, 1f);
+            Comp<MeshFilter>(go).sharedMesh = quad;
+            return Plain(Comp<MeshRenderer>(go));
+        }
+
+        static MeshRenderer Plain(MeshRenderer r)
+        {
+            r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
+            r.lightProbeUsage = LightProbeUsage.Off; r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            return r;
+        }
+
+        static void Box(GameObject parent, string name, Vector3 centre, Vector3 size)
+        {
+            var go = Child(parent, name);
+            go.transform.localPosition = centre;
+            var b = Comp<BoxCollider>(go);
+            b.center = Vector3.zero; b.size = size; b.isTrigger = false;
+        }
+
+        public static Material Material(string path, string shader, Action<Material> set)
+        {
+            var sh = Shader.Find(shader);
+            if (sh == null) throw new Exception($"[CT Frame] No shader {shader}");
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != sh) m.shader = sh;
+            set(m);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        public static GameObject Child(GameObject parent, string name)
+        {
+            var t = parent.transform.Find(name);
+            if (t != null) return t.gameObject;
+            var go = new GameObject(name);
+            go.transform.SetParent(parent.transform, false);
+            return go;
+        }
+
+        public static T Comp<T>(GameObject go) where T : Component => go.TryGetComponent<T>(out var c) ? c : go.AddComponent<T>();
+
+        public static T Load<T>(string path) where T : UnityEngine.Object
+        {
+            var a = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (a == null) throw new Exception($"[CT Frame] Missing {path}");
+            return a;
+        }
+    }
+}

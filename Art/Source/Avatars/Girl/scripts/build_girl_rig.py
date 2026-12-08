@@ -55,6 +55,7 @@ L = {
     'head_top':  (0, 0.005, 0.985),
     'clav':      (0.012, 0.000, 0.785),
     'shoulder':  (0.072, 0.008, 0.757),
+    # the arm, as modelled (stretch_arm() below lengthens it; these three are moved with it)
     'elbow':     (0.155, 0.014, 0.749),  # 6 mm behind the shoulder-wrist line: a slight bend tells IK which way
     'wrist':     (0.228, 0.008, 0.745),
     'hand_tip':  (0.305, 0.009, 0.732),
@@ -66,6 +67,24 @@ L = {
     'heel_in':   (0.010, 0.035, 0.0),
     'heel_out':  (0.050, 0.035, 0.0),
 }
+# ---------------------------------------------------------------- longer arms
+# Tripo kept the reference art's short, doll-like arms: shoulder to wrist 25 cm on a 1.60 m body (the Boy: 42 cm on
+# 1.70 m). In VR her hands then hang 16-28 cm short of the controllers (Unity's arm IK can't stretch). The upper arm
+# and forearm are stretched along the arm (x) to the Boy's proportion, 0.25 of the height; the shoulder and the hand
+# keep their size, the hand moves out with the wrist. In the T-pose the arm is level, so x alone is enough.
+ARM_X0 = 0.085                  # stretch starts just past the shoulder puff / armpit
+ARM_X1 = 0.228                  # ...and ends at the wrist
+ARM_WRIST_TO = 0.072 + 0.25     # shoulder joint + 0.25 of the height
+ARM_K = (ARM_WRIST_TO - ARM_X0) / (ARM_X1 - ARM_X0)
+ARM_Z = (0.665, 0.830)          # the arms' height band: below it the skirt is as wide as the sleeves, above it hair
+def stretch_x(ax):
+    """New |x| (unit space) of a point on the arm at |x| = ax."""
+    if ax <= ARM_X0: return ax
+    if ax <= ARM_X1: return ARM_X0 + (ax - ARM_X0) * ARM_K
+    return ax + (ARM_X1 - ARM_X0) * (ARM_K - 1)
+for k in ('elbow', 'wrist', 'hand_tip'):
+    x, y, z = L[k]; L[k] = (stretch_x(x), y, z)
+
 def P(name, side=1):
     x, y, z = L[name]
     return U(x * side, y, z)
@@ -111,6 +130,13 @@ bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=0.00002 * HEIGHT)
 bm.to_mesh(body.data); bm.free()
 for poly in body.data.polygons: poly.use_smooth = True
 print(f"[mesh] merged {n0} -> {len(body.data.vertices)} verts")
+n_arm = 0
+for v in body.data.vertices:
+    x, z = v.co.x / HEIGHT, v.co.z / HEIGHT
+    if ARM_Z[0] < z < ARM_Z[1] and abs(x) > ARM_X0:
+        v.co.x = math.copysign(stretch_x(abs(x)), x) * HEIGHT; n_arm += 1
+print(f"[mesh] arms lengthened x{ARM_K:.2f} (shoulder to wrist {(ARM_X1 - 0.072) * HEIGHT * 100:.0f} -> "
+      f"{(ARM_WRIST_TO - 0.072) * HEIGHT * 100:.0f} cm) on {n_arm} verts")
 
 # ---------------------------------------------------------------- metarig
 bpy.ops.object.select_all(action='DESELECT')

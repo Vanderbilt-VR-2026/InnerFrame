@@ -47,6 +47,8 @@ public class VG_BedroomExit : MonoBehaviour
     public VG_Hands hands;
     public MirrorScene mirror;
     public Transform door, stairs;
+    /// <summary>The one collider he has: the capsule on VG_Vincent's root (VanGoghAssetSetup), where he stands by his easel.</summary>
+    public CapsuleCollider capsule;
     public bool autoStep = true;   // off: the checks step it
     /// <summary>0: to the door, 1: the reach, 2: the door opens (once this headset owns it), 3: in and up.</summary>
     public int Phase { get; private set; }
@@ -76,6 +78,7 @@ public class VG_BedroomExit : MonoBehaviour
         var shared = door.GetComponent<NetworkGrabbable>();
         exit.AskForDoor = granted => { if (shared != null) shared.WhenOwned(granted); else granted(); };
         exit.mirror = vincent.GetComponent<MirrorScene>();
+        exit.capsule = vincent.GetComponent<CapsuleCollider>();
         exit.hands = anim.GetComponent<VG_Hands>();
         var lead = exit.lead = vincent.AddComponent<VG_Lead>();
         lead.animator = anim;
@@ -129,6 +132,12 @@ public class VG_BedroomExit : MonoBehaviour
         if (Phase > 0 || door == null) return;   // Follow again after a scene change that didn't happen: he goes on from where he is
         var alive = GetComponent<VincentAlive>();   // his turning and breathing would fight the walk
         if (alive != null) alive.enabled = false;
+        // His capsule is on VG_Vincent's root ("nobody lands inside him"), which stays by the easel while his Figure
+        // walks: off, or the place he left blocks the visitor and held props. Not put back on: he never returns to the
+        // easel (a walk held by the menu, a slow visitor or the door's authority leaves him on his way; after a scene
+        // change that didn't happen he goes on from where he is), and a visitor who comes back to the room gets a new
+        // VG_Vincent from the prefab, its capsule on.
+        if (capsule != null) capsule.enabled = false;
         lead.body.localRotation = Quaternion.identity;
         lead.body.localScale = Vector3.one;
         closed = frames != null ? new Pose(frames.TransformPoint(shut.position), frames.rotation * shut.rotation) : new Pose(door.position, door.rotation);   // now: the room is scaled

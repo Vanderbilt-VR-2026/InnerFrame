@@ -29,10 +29,11 @@ stays hidden, and it doesn't animate either.
 
 | Choice | Prefab | Model |
 |---|---|---|
-| Boy | `Avatar_BoyWorker` | a boy in a worker's cap and jacket, 1.70 m; Tripo, rigged in Mixamo |
-| Girl | `Avatar_Girl` | a girl in a red Victorian dress and bonnet, 1.60 m; Tripo, rigged with Rigify in Blender (`Art/Source/Avatars/Girl/`), with 4 × 3 skirt bones (`Skirt_Front/Back/Left/Right_1-3`) under the hips. Body bones only, no fingers |
+| Boy | `Avatar_BoyWorker` | a boy in a worker's cap, jacket and baggy trousers, 1.70 m, 25k triangles; Tripo HD in a T-pose, simplified and rigged with Rigify in Blender (`Art/Source/Avatars/Boy/`). Body bones only, no fingers |
+| Girl | `Avatar_Girl` | a girl in a red Victorian dress and bonnet, 1.60 m, 25k triangles; Tripo HD in a T-pose, simplified and rigged with Rigify in Blender (`Art/Source/Avatars/Girl/`), with 4 × 3 skirt bones (`Skirt_Front/Back/Left/Right_1-3`) under the hips. Body bones only, no fingers |
 
-The skirt's front and sides follow the thighs a little (in the weights), and `PlayerAvatarSkirt` (added by **Build
+The skirt's front and sides follow the thighs a little (in the weights), its inner lining moves with the outer skirt,
+the legs are cut free of that lining at the knee (inside the skirt), and `PlayerAvatarSkirt` (added by **Build
 Player Avatars** to any body with `Skirt_*` bones) swings each skirt chain out of the way of the legs every frame,
 after the IK: the front lifts as the knees come forward in a crouch or a step, the back for a leg behind, the sides for
 a leg out, with the lower bones turning back so the hem drapes over the knee. Standing still it leaves the skirt as
@@ -47,11 +48,13 @@ modelled (a 6° dead zone).
 - **Arms and head:** the hands reach for the controllers and the head looks where the player looks.
 - The body trails the head by one frame (Fusion moves the head just before LateUpdate), together with its arms.
 
-To change a body, rig a model (Mixamo: `.claude/skills/tripo-mixamo-character/`; the Girl's Blender scripts:
-`Art/Source/Avatars/Girl/scripts/`), export it with a one-frame standing take, put the FBX and its
-`Textures/<name>_BaseColor.jpg` in `Assets/Script/Network/Avatars/`, set its name in `PlayerAvatarBody.Order` (the
-index is the Entrance's `VisitorRole`), and run **Build Player Avatars**. That menu re-saves every body's importer;
-commit only the ones you meant to change.
+To change a body: simplify the Tripo HD export (`Art/Source/Avatars/scripts/make_avatar_lowpoly.py`), rig it
+(`Art/Source/Avatars/Boy/scripts/build_boy_rig.py`, `Girl/scripts/build_girl_rig.py`), check it with
+`scripts/pose_test.py`, and export it with `scripts/export_unity.py` (a one-frame standing take, and the FBX's
+`Textures/<name>_BaseColor.jpg`) into `Assets/Script/Network/Avatars/`; set its name in `PlayerAvatarBody.Order` (the
+index is the Entrance's `VisitorRole`), and run **Build Player Avatars**. If the FBX's bones were renamed or moved (a
+new rest pose), that menu maps the Humanoid again. It re-saves every body's importer; commit only the ones you meant to
+change.
 
 Checks (close Unity first, or run them from the Editor's Play mode):
 

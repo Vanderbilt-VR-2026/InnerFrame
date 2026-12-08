@@ -109,7 +109,7 @@ namespace InnerFrame.AlmondStudio
                     // he holds Theo's letter out to you: the hand-over stops with his arm out (giveHoldAt)
                     Pose(layout.vincentGiveClip, holdAt: () => layout.giveHoldAt);
                     Say(layout.lineArrive);
-                    Hint(letterInHand != null ? layout.hintLetter : layout.hintOpen);
+                    Hint(letterInHand != null ? layout.hintPickLetter : layout.hintOpen);
                     break;
                 case AS_State.ReadLetter:
                     // the letter comes up in front of you: Theo's news; he stands happily from now on
@@ -222,9 +222,13 @@ namespace InnerFrame.AlmondStudio
             HoldAndTurn(dt);
             StepHelp(dt);
             StepLines();
-            guides.BrushCue(layout, BrushWanted, brush != null && brush.isHovered);
             KeepStoryContext();
             var cam = Camera.main;
+            bool letterWanted = State == AS_State.Arrive && letterInHand != null;
+            if (letterWanted && letterGrab == null) letterGrab = letterInHand.GetComponent<XRSimpleInteractable>();
+            guides.Cue(layout, letterWanted ? letterInHand : BrushWanted ? brush.transform : null,
+                       letterWanted ? letterGrab != null && letterGrab.isHovered : brush != null && brush.isHovered,
+                       cam != null ? cam.transform : null, dt);
             guides.Refresh(Branches, Active, cam != null ? cam.transform.position : layout.paintEye, dt);
         }
 
@@ -582,7 +586,7 @@ namespace InnerFrame.AlmondStudio
             if (letterView != null) letterView.Hide(atOnce: true);
             guides.Show(false);
             guides.HideBeam();
-            guides.BrushCue(layout, false, false);
+            guides.Cue(layout, null, false, null, 0f);
             if (PlayerMenu.MenuOpen) PlayerMenu.Instance.Toggle();   // its Back started this: out of the way of the last look
 
             if (filmEnded || VG_EndingFilm.Playing)
@@ -830,6 +834,7 @@ namespace InnerFrame.AlmondStudio
         float idleFor;       // quiet seconds in which nothing happened
         int helpSaid, openedSeen;
         bool brushWasHeld, halfwaySaid;
+        XRSimpleInteractable letterGrab;
 
         /// <summary>You are to take the brush: after the window opens, or when you let go of it while painting.</summary>
         bool BrushWanted => (State == AS_State.TakeBrush || State == AS_State.Paint) && brush != null && !BrushHeld;
@@ -950,7 +955,7 @@ namespace InnerFrame.AlmondStudio
             switch (State)
             {
                 case AS_State.Arrive:
-                    return "A letter from Theo has just come. You are holding it out to the visitor and asking them to read it to you; you don't know its news yet.";
+                    return "A letter from Theo has just come. You are holding it out to the visitor (it glows gold, with an arrow over it) and asking them to read it to you; you don't know its news yet.";
                 case AS_State.ReadLetter:
                     return "The visitor is reading Theo's letter to you now; you are waiting to hear the news.";
                 case AS_State.Invite:

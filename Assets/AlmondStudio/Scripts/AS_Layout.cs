@@ -254,6 +254,7 @@ namespace InnerFrame.AlmondStudio
         public string hintOthers = "Wake the other branches";
 
         [Header("Vincent tells you what to do (2026-12-08): spoken at each step, and again if nothing happens")]
+        [Tooltip("When you arrive he holds the letter out.")] public string hintPickLetter = "Point at the glowing letter and pull the trigger";
         [Tooltip("The brush to take is the one by the window (it glows); the two on the table are only there to look at.")]
         public string hintPickBrush = "Point at the glowing brush and pull the trigger";
         [Tooltip("Said as the window opens, and again if you don't take it or let go of it.")]
@@ -268,15 +269,16 @@ namespace InnerFrame.AlmondStudio
         [Tooltip("He says it again after this many quiet seconds in which nothing happened...")] public float helpSeconds = 12f;
         [Tooltip("...at most this many times a step (0 = never).")] public int helpTimes = 3;
 
-        [Header("The brush by the window, while you are to take it: a gold outline and an arrow over it")]
-        public Color brushCueColour = new Color(0.914f, 0.757f, 0.29f);
-        [Tooltip("At the top of each pulse, and while a hand points at it.")] public Color brushCueBright = new Color(1f, 0.93f, 0.6f);
-        [Tooltip("The outline's width, metres: it pulses between these.")] public Vector2 brushCueWidth = new Vector2(0.004f, 0.008f);
-        [Tooltip("Pulses a second.")] public float brushCuePulse = 0.8f;
-        [Tooltip("The arrow's height, metres (0 = no arrow).")] public float brushCueArrow = 0.12f;
+        [Header("What to take now (Theo's letter, then the brush by the window): a gold outline and an arrow over it")]
+        public Color cueColour = new Color(0.914f, 0.757f, 0.29f);
+        [Tooltip("At the top of each pulse, and while a hand points at it.")] public Color cueBright = new Color(1f, 0.93f, 0.6f);
+        [Tooltip("The outline's width, metres: it pulses between these.")] public Vector2 cueWidth = new Vector2(0.004f, 0.008f);
+        [Tooltip("Pulses a second.")] public float cuePulse = 0.8f;
+        [Tooltip("The arrow's height, metres (0 = no arrow).")] public float cueArrow = 0.12f;
+        [Tooltip("When it is further than this from where you look (degrees), the arrow floats in front of you and points the way. " +
+                 "You arrive facing the window, with Vincent and the letter about 50 degrees to the right.")] public float cueTurnDegrees = 35f;
 
         [Header("The story: the letter, his joy, the invitation, the painting (2026-11-12)")]
-        [Tooltip("When you arrive he holds the letter out.")] public string hintLetter = "Take the letter";
         public string hintRead = "Pull the trigger to put the letter down";
         [Tooltip("After you've read it. Keep each sentence more than a couple of words: the headset voice (Piper) speaks one " +
                  "sentence at a time and mumbles very short ones (\"After me.\", 17 Nov).")]

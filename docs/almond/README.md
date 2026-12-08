@@ -32,10 +32,10 @@ output (56–65 MB each), to be reduced for Quest. The tree in the scene carries
 
 | State (`AS_Game`) | What happens |
 |---|---|
-| Arrive | Vincent holds out Theo's letter, pinched between his thumb and finger (`AS_HeldLetter`), arm held out (Mixamo *Giving*, stopped at `giveHoldAt`). Hint "Take the letter" |
+| Arrive | Vincent holds out Theo's letter, pinched between his thumb and finger (`AS_HeldLetter`), arm held out (Mixamo *Giving*, stopped at `giveHoldAt`). The letter has a pulsing gold outline and an arrow over it (`AS_Guides.Cue`); you arrive facing the window, so until you look his way the arrow floats in front of you and points to it |
 | ReadLetter | The letter flies from his hand to in front of your eyes and grows (`AS_LetterView`); a line of background, then Theo's news. Trigger puts it down |
 | Invite | His joy; he turns to the window, points at the tree (Mixamo *Pointing*), turns back and asks you to paint it. Hint "Open the window" |
-| TakeBrush | The window opens; take the brush standing in the glass on the sill. It has a pulsing gold outline and an arrow bobbing over it (`AS_Guides.BrushCue`), and Vincent says which one and how; the two on the table are only props |
+| TakeBrush | The window opens; take the brush standing in the glass on the sill. It has the same gold outline and arrow, and Vincent says which one and how; the two on the table are only props |
 | Paint | Hold the trigger and sweep the beam over the branches: buds near it open (`AS_Blossoms`). Once `blossomFinish` (75%) of the buds you can see through the window are open, the rest open in a wave |
 | Done | A petal shower drifts into the studio and settles on the floor; after `endEaselDelay` he turns to his easel, *Almond Blossom* grows onto it, hint "Turn around"; when you look at it: in Follow Vincent mode, the first time, the ending film, then straight to the Gallery from its cream ([ending](../ending/README.md)); otherwise a last look, and after `leaveAfterPainting` (8 s), or the trigger after `leaveTriggerAfter` (3 s), you leave. The epilogue card was removed on 2026-12-03 |
 
@@ -57,7 +57,7 @@ and sways while he talks (in code, no clip).
 (`lineSweep`), halfway (`lineHalfway`). If nothing happens for `helpSeconds` (12 s, not counting while he talks), he
 says how, at most `helpTimes` (3) a step: `helpLetter`, `helpWindow`, `lineTakeBrush`, `helpSweep`. An instruction stops
 as soon as you have done it. Let go of the brush while painting (grip) and it glows by the window again. Outline and
-arrow: `brushCue*`. All on `AS_Layout`; these are new fields, so no Build is needed.
+arrow: `cue*`. All on `AS_Layout`; these are new fields, so no Build is needed.
 
 **He speaks, and you can talk to him (16 Nov).** His story lines are spoken in his headset voice (Piper through
 `VincentVoice`, the voice of his Convai answers in every scene), made in the background in the order he says them; a
@@ -141,7 +141,7 @@ see-through (**[** and **]** change how much). Pictures in `Textures/Reference/`
 - [I] Not yet opened from a clean worktree.
 - [I] Never built for or tested on a Quest. The controller fixes of 15 Nov (trigger on the letter, window and brush;
   solid casement colliders) were written without a compiler or a headset.
-- [I] The spoken instructions and the brush's outline and arrow (8 Dec): not yet played in Unity or on a Quest.
+- [I] The spoken instructions and the letter's and brush's outline and arrow (8 Dec): not yet played in Unity or on a Quest.
 
 ## Hardware tests
 
@@ -155,8 +155,9 @@ see-through (**[** and **]** change how much). Pictures in `Textures/Reference/`
    you face the window, it opens, the tree is in full bloom, then the colour drains into cream with no hitch or flash
    (the saturation needs post-processing on the camera for those seconds: is it there in a Quest build?), and the
    Gallery comes out of the same cream in front of the blank frame. Comfortable (no motion felt in the move)?
-8. The brush by the window: the gold outline and arrow are clear from where you arrive and steady (no shimmer); they go
-   when you take it and come back if you let go. Wait 12 s at each step: Vincent says what to do, in his voice.
+8. On arrival the arrow points right, to Vincent, and glides over the letter as you turn (comfortable?). The letter and
+   the brush by the window: the gold outline and arrow are clear and steady (no shimmer); they go
+   when you take it; the brush's come back if you let go. Wait 12 s at each step: Vincent says what to do, in his voice.
 
 ## Next steps
 

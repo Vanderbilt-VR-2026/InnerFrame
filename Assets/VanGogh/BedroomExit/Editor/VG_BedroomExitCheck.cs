@@ -198,6 +198,11 @@ public static class VG_BedroomExitCheck
         var palette = hands.palette.GetComponent<MeshFilter>();
         System.Action<System.Action> ask = w.exit.AskForDoor; System.Action granted = null;
         w.exit.AskForDoor = g => granted = g;   // the door's state authority held back for a second, as a slow network would
+        // the visitor has pushed Chair_Front across his way (0.6 m towards the bed) and lifted a pillow, far from it
+        var pushedChair = GameObject.Find("Chair_Front").transform; var pillow = GameObject.Find("Pillow_Front").transform;
+        Vector3 chairHome = pushedChair.position, chairPushed = chairHome + Vector3.right * 0.6f * door.lossyScale.x, pillowHome = pillow.position, pillowMoved = pillowHome + Vector3.up * 0.3f;
+        pushedChair.position = chairPushed; pillow.position = pillowMoved;
+        Physics.SyncTransforms();
         var capsule = w.exit.capsule;
         var hisColliders = w.vincent.GetComponentsInChildren<Collider>(true);
         bool solidAtTheEasel = capsule != null && capsule.enabled && capsule.gameObject == w.vincent;
@@ -205,8 +210,21 @@ public static class VG_BedroomExitCheck
         Check(f.Now == VG_ExitFlow.Beat.Walking && !f.card.Shown && !lead.Moving, "Follow Vincent's button: the card goes; on the spot first, he tips his palette up and turns to his way");
         Check(solidAtTheEasel && !capsule.enabled && hisColliders.Length == 1 && hisColliders[0] == capsule,
             $"his capsule (on VG_Vincent's root by the easel, solid until Follow; the only collider in him: {hisColliders.Length}) is off once he sets off: the place he left blocks nobody");
-        Run(w, VG_BedroomExit.CarrySeconds + 2f * Dt, () => lead.Moving);
+        bool chairWaited = Vector3.Distance(pushedChair.position, chairPushed) < 0.001f && w.exit.Clearing && w.exit.PutBack.SequenceEqual(new[] { "Chair_Front" });
+        float chairStep = 0f; int chairTicks = 0; bool walkedEarly = false; Vector3 chairWas = pushedChair.position;
+        for (float s = 0f; s < VG_BedroomExit.CarrySeconds + 2f * Dt && !lead.Moving; s += Dt)
+        {
+            Tick(w);
+            float moved = Vector3.Distance(pushedChair.position, chairWas);
+            chairStep = Mathf.Max(chairStep, moved); if (moved > 1e-5f) chairTicks++;
+            chairWas = pushedChair.position;
+            walkedEarly |= lead.Moving && Vector3.Distance(pushedChair.position, chairHome) > 0.001f;
+        }
         Check(lead.Moving && hands.carry >= 1f, $"then he walks, the palette up ({hands.carry:F2})");
+        float chairOff = Vector3.Distance(pushedChair.position, chairHome), pillowOff = Vector3.Distance(pillow.position, pillowMoved);
+        Check(chairWaited && chairOff < 0.001f && !walkedEarly && !w.exit.Clearing && chairTicks >= 30 && chairStep < 0.03f && pillowOff < 0.001f,
+            $"Chair_Front, pushed 0.6 m across his way, glides back where the room had it while he tips his palette up, before his first step: not moved at Follow's click, then {chairTicks} frames of at most {chairStep * 1000f:F1} mm (no jump), {chairOff * 1000f:F1} mm off when he walks; the pillow lifted 0.3 m, far from his way, stays as the visitor left it ({pillowOff * 1000f:F1} mm off); sent back: [{string.Join(", ", w.exit.PutBack)}]");
+        pillow.position = pillowHome; Physics.SyncTransforms();
         float maxSpeed = 0f, offFloor = 0f; var blocked = new HashSet<string>(); Vector3 last = lead.body.position; bool walking = false; float path = 0f;
         var handL = w.anim.GetBoneTransform(HumanBodyBones.LeftHand); var handR = w.anim.GetBoneTransform(HumanBodyBones.RightHand);
         string Hit(Vector3 a, Vector3 b, float r, string what)

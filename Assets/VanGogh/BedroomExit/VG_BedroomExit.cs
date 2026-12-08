@@ -1,5 +1,8 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using InnerFrame.PaintedBedroom;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 /// <summary>
 /// The way on from The Bedroom (Cici, 2026-11-17), on Vincent's shared exit (VG_ExitFlow): AskAfter seconds after the
@@ -40,6 +43,13 @@ public class VG_BedroomExit : MonoBehaviour
     const float TurnDegPerSecond = 480f;   // he turns quickly at the corners: his long strides sweep wide while he turns
     const float HaltWithin = 0.2f;   // metres before his place at the door his walk starts easing into standing: his walk clip
                                      // plays on for its 0.25 s blend after he stops, and its last stride would reach the shut door
+    /// <summary>A piece the visitor has moved (further than Moved, or turned more than Turned degrees) and left within
+    /// Corridor of his way's line glides back to where the room had it while he tips his palette up (CarrySeconds), before
+    /// his first step: he walks his way without looking (VG_Lead), so he would walk through it. His way passes 0.16 m from
+    /// the Washstand's box and 0.25 m from Chair_Front's where they stand, so Corridor takes in a piece moved only a little.
+    /// Moved and Turned are more than the chairs settle by themselves as the room loads (Chair_Back rises 2.7 cm and leans
+    /// 5.5 degrees against the wall, measured in Play 2026-12-08); a chair tipped over is turned far more.</summary>
+    public const float Corridor = 0.45f, Moved = 0.05f, Turned = 15f;
     public const float AskAfter = 3f, CarrySeconds = 0.5f, ReachSeconds = 0.5f, SwingSeconds = 1.2f, LetGoAt = 0.35f, InAfter = 0.8f;
 
     public VG_ExitFlow flow;
@@ -64,6 +74,12 @@ public class VG_BedroomExit : MonoBehaviour
     float t, angleFrom;
     bool reached;   // he reached for the handle (not when the door was found open)
     Vector3[] way;
+    (PaintedBedroomMovable piece, Pose home)[] furniture = new (PaintedBedroomMovable, Pose)[0];   // as loaded, in the frames' space
+    class Returning { public Transform piece; public Rigidbody body; public XRGrabInteractable grab; public Pose from, to; public float u; public bool owned; }
+    readonly List<Returning> returning = new List<Returning>();
+    /// <summary>The pieces sent back out of his way when he set off, and whether one is still on its way back (for the checks).</summary>
+    public readonly List<string> PutBack = new List<string>();
+    public bool Clearing => returning.Any(r => r.owned && r.u < 1f && r.piece != null);
     bool started;   // the palette tipped up and turned to his way on the spot, he walks
 
     public static VG_BedroomExit Build(GameObject vincent)
@@ -75,6 +91,11 @@ public class VG_BedroomExit : MonoBehaviour
         exit.door = door.transform;
         exit.frames = GameObject.Find(Frames)?.transform;   // the room as loaded: the door is shut (its network state comes later)
         if (exit.frames != null) exit.shut = new Pose(exit.frames.InverseTransformPoint(door.transform.position), Quaternion.Inverse(exit.frames.rotation) * door.transform.rotation);
+        // the room's movables where they stand as loaded (not its doors, nor the mirror: MirrorScene moves that one)
+        if (exit.frames != null)
+            exit.furniture = FindObjectsByType<PaintedBedroomMovable>(FindObjectsSortMode.None)
+                .Where(m => !m.name.StartsWith("Door_") && m.name != "Mirror")
+                .Select(m => (m, new Pose(exit.frames.InverseTransformPoint(m.transform.position), Quaternion.Inverse(exit.frames.rotation) * m.transform.rotation))).ToArray();
         var shared = door.GetComponent<NetworkGrabbable>();
         exit.AskForDoor = granted => { if (shared != null) shared.WhenOwned(granted); else granted(); };
         exit.mirror = vincent.GetComponent<MirrorScene>();
@@ -144,12 +165,73 @@ public class VG_BedroomExit : MonoBehaviour
         doorSpace = Matrix4x4.TRS(closed.position, closed.rotation, door.lossyScale);
         stairsSpace = doorSpace * Matrix4x4.Rotate(Quaternion.Euler(0f, 180f, 0f));
         way = ToTheDoor.Select(p => doorSpace.MultiplyPoint3x4(new Vector3(p.x, 0f, p.y))).ToArray();
+        ClearTheWay();
+    }
+
+    /// <summary>Sends back the pieces the visitor moved into his way (see Corridor); Glide moves them. Not one in this
+    /// headset's hand. Through the piece's own networked path, as the door: it moves once this headset owns it.</summary>
+    void ClearTheWay()
+    {
+        var line = new List<Vector3> { lead.body.position };
+        line.AddRange(way);
+        line.AddRange(Inside.Select(p => InStairs(p.x, 0f, p.y)));
+        float scale = door.lossyScale.x;
+        foreach (var (piece, home) in furniture)
+        {
+            if (piece == null || !piece.liftable) continue;
+            var r = new Returning { piece = piece.transform, body = piece.GetComponent<Rigidbody>(), grab = piece.GetComponent<XRGrabInteractable>() };
+            r.to = new Pose(frames.TransformPoint(home.position), frames.rotation * home.rotation);
+            if ((r.piece.position - r.to.position).magnitude < Moved * scale && Quaternion.Angle(r.piece.rotation, r.to.rotation) < Turned) continue;
+            if (r.grab != null && r.grab.isSelected) continue;
+            if (!piece.GetComponentsInChildren<Collider>().Any(c => !c.isTrigger && Near(c.bounds, line, Corridor * scale))) continue;
+            System.Action granted = () => { if (r.piece == null) return; r.from = new Pose(r.piece.position, r.piece.rotation); r.owned = true; };
+            var shared = piece.GetComponent<NetworkGrabbable>();
+            if (shared != null) shared.WhenOwned(granted); else granted();
+            returning.Add(r);
+            PutBack.Add(piece.name);
+            Debug.Log($"[VanGogh] {piece.name} was in Vincent's way to the door: it goes back where the room had it");
+        }
+    }
+
+    /// <summary>One step of the pieces on their way back: over CarrySeconds each, eased, the Transform and the Rigidbody
+    /// together (its interpolation would otherwise put the Transform back). One the visitor takes hold of is left to them.</summary>
+    void Glide(float dt)
+    {
+        foreach (var r in returning)
+        {
+            if (!r.owned || r.u >= 1f || r.piece == null) continue;
+            if (r.grab != null && r.grab.isSelected) { r.u = 1f; continue; }
+            r.u = Mathf.Clamp01(r.u + dt / CarrySeconds);
+            float s = Mathf.SmoothStep(0f, 1f, r.u);
+            var at = new Pose(Vector3.Lerp(r.from.position, r.to.position, s), Quaternion.Slerp(r.from.rotation, r.to.rotation, s));
+            r.piece.SetPositionAndRotation(at.position, at.rotation);
+            if (r.body == null) continue;
+            r.body.position = at.position; r.body.rotation = at.rotation;
+            if (!r.body.isKinematic) { r.body.linearVelocity = Vector3.zero; r.body.angularVelocity = Vector3.zero; }
+        }
+    }
+
+    /// <summary>Whether the box comes within `reach` of the line, seen from above (every 5 cm of it).</summary>
+    static bool Near(Bounds b, List<Vector3> line, float reach)
+    {
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            int n = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(line[i], line[i + 1]) / 0.05f));
+            for (int k = 0; k <= n; k++)
+            {
+                var p = Vector3.Lerp(line[i], line[i + 1], (float)k / n);
+                float dx = Mathf.Max(0f, Mathf.Abs(p.x - b.center.x) - b.extents.x), dz = Mathf.Max(0f, Mathf.Abs(p.z - b.center.z) - b.extents.z);
+                if (dx * dx + dz * dz < reach * reach) return true;
+            }
+        }
+        return false;
     }
 
     bool Walk(float dt)
     {
         if (door == null) { lead.Step(dt); return true; }   // the room's network session ended and took its door: into the gold
         t += dt;
+        Glide(dt);
         if (hands != null) hands.carry = Mathf.Clamp01(hands.carry + dt / CarrySeconds);
         var knob = door.Find(KnobName).GetComponent<Renderer>().bounds.center;
         if (Phase == 0)
@@ -157,7 +239,7 @@ public class VG_BedroomExit : MonoBehaviour
             if (!started)   // first, on the spot by his easel: the palette up against his chest, a turn to his way
             {
                 Face(way[0] - lead.body.position, dt);
-                if (hands != null && hands.carry < 1f) return false;
+                if ((hands != null && hands.carry < 1f) || Clearing) return false;   // nor before his way is clear
                 lead.Begin(way);
                 started = true;
             }

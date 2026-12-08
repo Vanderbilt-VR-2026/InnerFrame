@@ -75,7 +75,13 @@ public class VG_BedroomExit : MonoBehaviour
     bool reached;   // he reached for the handle (not when the door was found open)
     Vector3[] way;
     (PaintedBedroomMovable piece, Pose home)[] furniture = new (PaintedBedroomMovable, Pose)[0];   // as loaded, in the frames' space
-    class Returning { public Transform piece; public Rigidbody body; public XRGrabInteractable grab; public Pose from, to; public float u; public bool owned; }
+    class Returning
+    {
+        public Transform piece; public Rigidbody body; public XRGrabInteractable grab; public NetworkGrabbable shared; public Pose from, to; public float u; public bool owned;
+        /// <summary>In a hand: this headset's (XRI), or another player's (NetworkGrabbable.Held, which its owner writes
+        /// and everyone reads; only while the object is in a network session).</summary>
+        public bool InAHand => (grab != null && grab.isSelected) || (shared != null && shared.Object != null && shared.Object.IsValid && shared.Held);
+    }
     readonly List<Returning> returning = new List<Returning>();
     /// <summary>The pieces sent back out of his way when he set off, and whether one is still on its way back (for the checks).</summary>
     public readonly List<string> PutBack = new List<string>();
@@ -168,8 +174,9 @@ public class VG_BedroomExit : MonoBehaviour
         ClearTheWay();
     }
 
-    /// <summary>Sends back the pieces the visitor moved into his way (see Corridor); Glide moves them. Not one in this
-    /// headset's hand. Through the piece's own networked path, as the door: it moves once this headset owns it.</summary>
+    /// <summary>Sends back the pieces the visitor moved into his way (see Corridor); Glide moves them. Not one in a hand,
+    /// this headset's or another player's: asking for it would take it out of their hand (NetworkGrabbable: the previous
+    /// holder lets go). Through the piece's own networked path, as the door: it moves once this headset owns it.</summary>
     void ClearTheWay()
     {
         var line = new List<Vector3> { lead.body.position };
@@ -179,14 +186,13 @@ public class VG_BedroomExit : MonoBehaviour
         foreach (var (piece, home) in furniture)
         {
             if (piece == null || !piece.liftable) continue;
-            var r = new Returning { piece = piece.transform, body = piece.GetComponent<Rigidbody>(), grab = piece.GetComponent<XRGrabInteractable>() };
+            var r = new Returning { piece = piece.transform, body = piece.GetComponent<Rigidbody>(), grab = piece.GetComponent<XRGrabInteractable>(), shared = piece.GetComponent<NetworkGrabbable>() };
             r.to = new Pose(frames.TransformPoint(home.position), frames.rotation * home.rotation);
             if ((r.piece.position - r.to.position).magnitude < Moved * scale && Quaternion.Angle(r.piece.rotation, r.to.rotation) < Turned) continue;
-            if (r.grab != null && r.grab.isSelected) continue;
+            if (r.InAHand) continue;
             if (!piece.GetComponentsInChildren<Collider>().Any(c => !c.isTrigger && Near(c.bounds, line, Corridor * scale))) continue;
             System.Action granted = () => { if (r.piece == null) return; r.from = new Pose(r.piece.position, r.piece.rotation); r.owned = true; };
-            var shared = piece.GetComponent<NetworkGrabbable>();
-            if (shared != null) shared.WhenOwned(granted); else granted();
+            if (r.shared != null) r.shared.WhenOwned(granted); else granted();
             returning.Add(r);
             PutBack.Add(piece.name);
             Debug.Log($"[VanGogh] {piece.name} was in Vincent's way to the door: it goes back where the room had it");
@@ -194,13 +200,14 @@ public class VG_BedroomExit : MonoBehaviour
     }
 
     /// <summary>One step of the pieces on their way back: over CarrySeconds each, eased, the Transform and the Rigidbody
-    /// together (its interpolation would otherwise put the Transform back). One the visitor takes hold of is left to them.</summary>
+    /// together (its interpolation would otherwise put the Transform back). One a player takes hold of is left to them.</summary>
     void Glide(float dt)
     {
         foreach (var r in returning)
         {
             if (!r.owned || r.u >= 1f || r.piece == null) continue;
-            if (r.grab != null && r.grab.isSelected) { r.u = 1f; continue; }
+            // taken up, or taken over (another player's grab asks for it before their Held reaches us): theirs now
+            if (r.InAHand || (r.shared != null && r.shared.Object != null && r.shared.Object.IsValid && !r.shared.HasStateAuthority)) { r.u = 1f; continue; }
             r.u = Mathf.Clamp01(r.u + dt / CarrySeconds);
             float s = Mathf.SmoothStep(0f, 1f, r.u);
             var at = new Pose(Vector3.Lerp(r.from.position, r.to.position, s), Quaternion.Slerp(r.from.rotation, r.to.rotation, s));

@@ -68,7 +68,7 @@ public static class AlmondRoomTest
     static void Tick()
     {
         if (!EditorApplication.isPlaying) return;
-        if (EditorApplication.timeSinceStartup - started > Timeout) { Finish(false, $"timed out at step {step}; states seen: {statesSeen}"); return; }
+        if (EditorApplication.timeSinceStartup - started > Timeout) { Finish(false, $"timed out at step {step}; states seen: {statesSeen}; {Situation()}"); return; }
         if (lead && leaveCase && step > 5 && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == PaintingNames.Gallery)
         { Finish(true, "back in the Gallery"); return; }
         var runner = NetworkSession.Instance != null ? NetworkSession.Instance.Runner : null;
@@ -90,6 +90,17 @@ public static class AlmondRoomTest
         if (lead) { if (!(leaveCase && step > 6)) LeadStep(game, links); }
         else if (leaveCase && links.Length < 2 && followed) CheckLeft(game);
         else FollowStep(game);
+    }
+
+    // what the room looks like from here, for a timeout
+    static string Situation()
+    {
+        var runner = NetworkSession.Instance != null ? NetworkSession.Instance.Runner : null;
+        var boot = UnityEngine.Object.FindAnyObjectByType<AS_Bootstrap>();
+        var links = UnityEngine.Object.FindObjectsByType<AlmondLink>(FindObjectsSortMode.None);
+        return $"runner {(runner == null ? "none" : runner.IsRunning ? "running" : "stopped")}, {(runner != null && runner.IsRunning ? runner.ActivePlayers.Count() : 0)} players, " +
+               $"studio {(boot == null || boot.Game == null ? "none" : boot.Game.Started ? "started" : "not started")}, links: " +
+               string.Join(", ", links.Select(l => $"{l.name} ({(l.Object != null && l.Object.IsValid ? "valid" : "not valid")})"));
     }
 
     static void LeadStep(AS_Game game, AlmondLink[] links)

@@ -27,6 +27,7 @@ namespace InnerFrame.CafeTerrace
         public CT_FrameCarry Frame { get; private set; }
         public CT_PerspectiveFrame Window { get; private set; }
         public CT_FrameQuest Quest { get; private set; }
+        public CT_FrameSounds Sounds { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -102,6 +103,9 @@ namespace InnerFrame.CafeTerrace
             {
                 Quest = gameObject.AddComponent<CT_FrameQuest>();
                 Quest.Bind(Window, cafe.Vincent);
+                Sounds = CT_FrameSounds.Attach(gameObject);
+                var sounds = Sounds;
+                Window.Chimed += () => sounds.Chime(frame.transform.position);
             }
             return Frame = frame;
         }

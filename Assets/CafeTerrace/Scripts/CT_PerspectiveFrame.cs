@@ -1,22 +1,27 @@
+using System;
 using UnityEngine;
 using UnityEngine.Events;
 
 namespace InnerFrame.CafeTerrace
 {
-    /// <summary>What the perspective frame is doing. Carried, Warm and Found are all "in a hand".</summary>
+    /// <summary>What the perspective frame is doing. Carried, Warm and Found are all "in a hand"; whether the visitor
+    /// is looking through it (the trigger held) is CT_PerspectiveFrame.Looking, beside these.</summary>
     public enum CT_FrameState
     {
         Stowed,    // standing at its rest, not taken yet (or let go and gone back)
         Carried,   // in a hand, too far from the painter's spot for the picture to show
-        Warm,      // in a hand, the picture showing: nearer and better turned, stronger
+        Warm,      // in a hand, near enough and turned enough that looking would show the picture
         Found,     // in a hand, standing on the painter's spot and facing his way
         Planted,   // standing in the ground
     }
 
     /// <summary>
-    /// "The Little Window": Vincent's perspective frame. The picture in its opening (the square as the painter's eye
-    /// sees it, CT_FrameWindow.shader) grows stronger as the visitor nears the spot the painting was composed from and
-    /// turns the frame the way the painter looked. Planting it there is what the scene waits for.
+    /// "The Little Window": Vincent's perspective frame. The visitor holds the trigger to LOOK through it; only then is
+    /// the picture in its opening (the square as the painter's eye sees it, CT_FrameWindow.shader) drawn, as strong as
+    /// the score says: nearer the spot the painting was composed from and turned more the way the painter looked,
+    /// stronger. On the spot and facing his way (Found) while looking: the picture at full strength, a gold inner edge,
+    /// and one chime per arrival. Letting go of the trigger ends the look and raises LookEnded(true), which
+    /// Vincent's hints listen to. Planting the frame there is what the scene waits for.
     ///
     /// How near is measured from the visitor's HEAD; which way is measured from the FRAME. Both on the ground: height,
     /// pitch and roll are ignored. Every length is in PLAYER metres (multiplied by the layout's rigScale, given in
@@ -45,9 +50,12 @@ namespace InnerFrame.CafeTerrace
         [Range(0f, 1f)] public float yawFloor = 0.35f;
         [Tooltip("Found is kept until this much further out (player metres) and this much further round (degrees), so it does not flicker at the edge.")]
         public float leaveMargin = 0.05f, leaveYawMargin = 2f;
+        [Tooltip("The picture's strength at a score of 1 while not yet Found. Found is always full strength.")]
         [Range(0f, 1f)] public float maxAlpha = 0.9f;
-        [Tooltip("How fast the picture's strength follows the score, per second.")]
+        [Tooltip("How fast the picture's strength follows the score while looking, per second. Letting go of the trigger hides it at once.")]
         public float alphaPerSecond = 3f;
+        [Tooltip("The inner edge of the opening, drawn while looking from the found place.")]
+        public Color foundEdge = new Color(1f, 0.78f, 0.32f, 1f);
 
         [Header("Set by CT_FrameSetup")]
         public Renderer overlay;
@@ -58,7 +66,23 @@ namespace InnerFrame.CafeTerrace
         public UnityEvent OnPlantedCorrect;   // planted while Found
         public UnityEvent OnPlantedWrong;     // planted anywhere else; it can be pulled out and tried again
 
+        /// <summary>The trigger is held: the visitor is looking through the frame.</summary>
+        public event Action LookStarted;
+        /// <summary>The look is over. True: the visitor let go of the trigger (Vincent answers with a hint). False: it
+        /// ended because the frame was planted or let go.</summary>
+        public event Action<bool> LookEnded;
+        /// <summary>Once per arrival on the found place, the first moment the visitor is looking from it.</summary>
+        public event Action Chimed;
+
         public CT_FrameState State { get; private set; } = CT_FrameState.Stowed;
+        public bool Looking { get; private set; }
+        /// <summary>Chimes so far (for the checks).</summary>
+        public int ChimeCount { get; private set; }
+        /// <summary>0 or 1: the gold inner edge.</summary>
+        public float EdgeStrength { get; private set; }
+        public float MetresToWorld => metresToWorld;
+        /// <summary>Whose position is measured now: Head, or else the main camera.</summary>
+        public Transform CurrentHead => Head != null ? Head : Camera.main != null ? Camera.main.transform : null;
         /// <summary>0 to 1: how well the visitor's place and the frame's heading match the painter's.</summary>
         public float Score { get; private set; }
         /// <summary>Head to the painter's spot, on the ground, in player metres.</summary>
@@ -78,8 +102,10 @@ namespace InnerFrame.CafeTerrace
 
         static readonly int AlphaId = Shader.PropertyToID("_Alpha"), RightId = Shader.PropertyToID("_PainterRight"),
             UpId = Shader.PropertyToID("_PainterUp"), ForwardId = Shader.PropertyToID("_PainterForward"),
-            TanId = Shader.PropertyToID("_TanHalfFov"), AspectId = Shader.PropertyToID("_Aspect");
+            TanId = Shader.PropertyToID("_TanHalfFov"), AspectId = Shader.PropertyToID("_Aspect"),
+            FoundId = Shader.PropertyToID("_Found"), EdgeColorId = Shader.PropertyToID("_EdgeColor");
 
+        bool chimedThisArrival;
         CT_FrameCarry carry;
         MaterialPropertyBlock block;
         Quaternion viewRotation = Quaternion.identity;
@@ -126,15 +152,51 @@ namespace InnerFrame.CafeTerrace
         void OnEnable() { Listen(); Show(); }
 
         // also from Bind: in edit mode (the checks) OnEnable does not run
-        void Listen() { Carry.PlantedAt -= OnPlanted; Carry.PlantedAt += OnPlanted; }
+        void Listen()
+        {
+            Unlisten();
+            Carry.PlantedAt += OnPlanted;
+            Carry.TriggerDown += BeginLook;
+            Carry.TriggerUp += ReleaseLook;
+        }
 
-        void OnDisable() => Carry.PlantedAt -= OnPlanted;
+        void Unlisten()
+        {
+            Carry.PlantedAt -= OnPlanted;
+            Carry.TriggerDown -= BeginLook;
+            Carry.TriggerUp -= ReleaseLook;
+        }
+
+        void OnDisable() { EndLook(false); Unlisten(); }
 
         void Update() { if (AutoStep) Step(Time.deltaTime); }
+
+        /// <summary>The trigger is pressed while the frame is in a hand: start looking.</summary>
+        public void BeginLook()
+        {
+            if (Looking || !Carry.Held || Carry.Planted) return;
+            Looking = true;
+            LookStarted?.Invoke();
+        }
+
+        void ReleaseLook() => EndLook(true);
+
+        /// <summary>Stop looking: the picture goes at once. `released`: the visitor let go of the trigger (then
+        /// LookEnded(true), after a fresh measurement, so whoever answers it reads where the visitor is now).</summary>
+        public void EndLook(bool released)
+        {
+            if (!Looking) return;
+            Measure();
+            Looking = false;
+            OverlayAlpha = 0f; EdgeStrength = 0f;
+            Show();
+            LookEnded?.Invoke(released);
+        }
 
         public void Step(float dt)
         {
             Measure();
+            if (Looking && (!Carry.Held || Carry.Planted)) EndLook(false);
             var next = Carry.Planted ? CT_FrameState.Planted
                 : !Carry.Held ? CT_FrameState.Stowed
                 : WithinTolerance ? CT_FrameState.Found
@@ -146,15 +208,26 @@ namespace InnerFrame.CafeTerrace
                 if (next == CT_FrameState.Found) OnFound.Invoke();
                 else if (was == CT_FrameState.Found && next != CT_FrameState.Planted) OnLostFound.Invoke();
             }
-            // nothing in the opening until the frame has been taken: at its rest it is only a frame
-            float want = State == CT_FrameState.Stowed ? 0f : Score * maxAlpha;
-            OverlayAlpha = Mathf.MoveTowards(OverlayAlpha, want, Mathf.Max(0f, alphaPerSecond) * dt);
+            // any time away from the found place ends the arrival, however the state left Found (planting sets it directly)
+            if (State != CT_FrameState.Found) chimedThisArrival = false;
+            bool foundAndLooking = Looking && State == CT_FrameState.Found;
+            // one chime per arrival: entering the place while looking, or starting to look once there, whichever is first
+            if (foundAndLooking && !chimedThisArrival)
+            {
+                chimedThisArrival = true;
+                ChimeCount++;
+                Chimed?.Invoke();
+            }
+            // nothing in the opening unless the visitor is looking through it
+            float want = !Looking ? 0f : foundAndLooking ? 1f : Score * maxAlpha;
+            OverlayAlpha = Looking ? Mathf.MoveTowards(OverlayAlpha, want, Mathf.Max(0f, alphaPerSecond) * dt) : 0f;
+            EdgeStrength = foundAndLooking ? 1f : 0f;
             Show();
         }
 
         void Measure()
         {
-            var head = Head != null ? Head : Camera.main != null ? Camera.main.transform : null;
+            var head = CurrentHead;
             if (!Bound || head == null) { Distance = float.PositiveInfinity; YawError = 180f; Score = 0f; WithinTolerance = false; return; }
             Vector3 to = head.position - Target.position; to.y = 0f;
             Distance = to.magnitude / metresToWorld;
@@ -169,6 +242,7 @@ namespace InnerFrame.CafeTerrace
         void OnPlanted(Pose _)
         {
             bool held = State == CT_FrameState.Found;   // what the visitor was shown a moment ago decides
+            EndLook(false);
             Measure();
             PlantedCorrect = held || WithinTolerance;
             State = CT_FrameState.Planted;
@@ -189,6 +263,8 @@ namespace InnerFrame.CafeTerrace
             block.SetVector(ForwardId, viewRotation * Vector3.forward);
             block.SetFloat(TanId, viewTan);
             block.SetFloat(AspectId, viewAspect);
+            block.SetFloat(FoundId, EdgeStrength);
+            block.SetColor(EdgeColorId, foundEdge);
             overlay.SetPropertyBlock(block);
         }
     }

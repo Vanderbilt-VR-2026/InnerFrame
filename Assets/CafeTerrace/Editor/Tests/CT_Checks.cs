@@ -8,6 +8,7 @@ using InnerFrame.CafeTerrace.EditorTools;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using Debug = UnityEngine.Debug;
 
@@ -236,23 +237,32 @@ namespace InnerFrame.CafeTerrace
                 carry.transform.SetPositionAndRotation(head.position + heading * Quaternion.Euler(0f, turned, 0f) * new Vector3(0f, -0.1f, 0.45f) * m, heading * Quaternion.Euler(10f, turned, 4f));
                 for (int k = 0; k < 60; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); }
             }
+            // the trigger, through XRI's own events on the frame's grab: what the holding hand sends
+            var grab = carry.GetComponent<XRGrabInteractable>();
+            void Press() => grab.activated.Invoke(new ActivateEventArgs());
+            void Release() => grab.deactivated.Invoke(new DeactivateEventArgs());
             for (int k = 0; k < 30; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); }
+            Press();
+            Check(!w.Looking, at + "the trigger does nothing to a frame nobody holds");
             Check(w.State == CT_FrameState.Stowed && w.OverlayAlpha == 0f && !w.overlay.enabled, at + "untaken, it is Stowed and shows no picture");
 
             carry.Take();
             Hold(spot + heading * Vector3.back * (w.ghostAppear + 1f) * m, 0f);
             Check(w.State == CT_FrameState.Carried && w.OverlayAlpha == 0f, at + $"taken, beyond ghostAppear: Carried, no picture ({w.Distance:F2} player m)");
             Check(quest.State == CT_FrameStep.FindThePainting && quest.HintTitle == "Find where the painting is" && quest.LastLine == CT_FrameQuest.LineFind, at + "taking it moves the steps to \"Find where the painting is\"");
+            Press();
             Hold(spot + heading * Vector3.back * w.ghostHalf * m, 0f);
-            Check(w.State == CT_FrameState.Warm && Mathf.Abs(w.Score - 0.5f) < 0.01f && Mathf.Abs(w.OverlayAlpha - 0.5f * w.maxAlpha) < 0.01f, at + $"at ghostHalf: Warm, score {w.Score:F3}, alpha {w.OverlayAlpha:F3}");
+            Check(w.Looking && w.State == CT_FrameState.Warm && Mathf.Abs(w.Score - 0.5f) < 0.01f && Mathf.Abs(w.OverlayAlpha - 0.5f * w.maxAlpha) < 0.01f, at + $"at ghostHalf, looking: Warm, score {w.Score:F3}, alpha {w.OverlayAlpha:F3}");
             Check(Mathf.Abs(w.Distance - w.ghostHalf) < 0.01f, at + $"the distance is in player metres whatever the scale: {w.Distance:F3}");
             bool planted = carry.TryPlant();
             Check(planted && w.State == CT_FrameState.Planted && !w.PlantedCorrect && wrong == 1 && right == 0, at + $"planted in the wrong place it still plants, and raises OnPlantedWrong (wrong {wrong}, right {right})");
+            Check(!w.Looking && w.OverlayAlpha == 0f && !w.overlay.enabled, at + "planting ends the look: no picture");
             Check(Mathf.Abs(carry.plantAnchor.position.y) < 0.02f * m && Vector3.Angle(carry.transform.up, Vector3.up) < 0.1f, at + "planted, it stands upright with its spikes on the ground");
             for (int k = 0; k < 5; k++) quest.Step(1f / 60f);
             Check(quest.State == CT_FrameStep.FindThePainting && quest.LastLine == CT_FrameQuest.LinePlantedWrong, at + "the steps stay where they are; Vincent has one line for it");
 
             carry.Take();
+            Press();
             Hold(spot + heading * Vector3.right * (w.foundRadius - 0.02f) * m, 0f);
             Check(w.State == CT_FrameState.Found && found == 1, at + $"just inside foundRadius, facing his way: Found ({w.Distance:F2} player m, {w.YawError:F1} degrees)");
             Hold(spot + heading * Vector3.right * (w.foundRadius + w.leaveMargin + 0.03f) * m, 0f);
@@ -260,7 +270,7 @@ namespace InnerFrame.CafeTerrace
             Hold(spot, w.foundYawDegrees + w.leaveYawMargin + 3f);
             Check(w.State == CT_FrameState.Warm && w.Score < 1f && w.Score > 0f, at + $"on the spot but turned {w.YawError:F0} degrees: Warm, score {w.Score:F2}");
             Hold(spot, 0f);
-            Check(w.State == CT_FrameState.Found && found == 2 && Mathf.Abs(w.OverlayAlpha - w.maxAlpha) < 0.01f, at + $"on the spot, facing his way: Found, alpha {w.OverlayAlpha:F2}");
+            Check(w.State == CT_FrameState.Found && found == 2 && w.OverlayAlpha == 1f && w.EdgeStrength == 1f, at + $"on the spot, facing his way, looking: Found, full alpha {w.OverlayAlpha:F2}, gold edge {w.EdgeStrength:F0}");
             planted = carry.TryPlant();
             for (int k = 0; k < 5; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); }
             Check(planted && w.PlantedCorrect && right == 1 && wrong == 1 && lost == 1, at + $"planted there: OnPlantedCorrect once, no OnLostFound for it (right {right}, wrong {wrong}, lost {lost})");

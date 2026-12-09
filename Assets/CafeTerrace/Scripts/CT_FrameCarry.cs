@@ -1,6 +1,7 @@
 using System;
 using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
@@ -9,12 +10,19 @@ namespace InnerFrame.CafeTerrace
 {
     /// <summary>
     /// Carrying and planting the perspective frame ("The Little Window"). The grip picks it up (XRI's
-    /// XRGrabInteractable, set up as the Bedroom's kinematic movables). While it is held, the trigger plants it: it
-    /// leaves the hand and stands upright with its spikes on the ground under it, facing the way it was held. Taking
-    /// hold of it again pulls it out. Let go without planting, it goes back to where it stood.
-    /// The trigger arrives as XRI's `activated` event, which only the hand that holds the object sends. No other
-    /// script in this project used that event before this one; the scenes that read the trigger (The Starry Night)
-    /// read the input action themselves, for pointing at things nobody holds.
+    /// XRGrabInteractable, set up as the Bedroom's kinematic movables). While it is held:
+    ///   - the TRIGGER, held, is looking through it: TriggerDown / TriggerUp, which CT_PerspectiveFrame turns into the
+    ///     picture and Vincent's hints. It arrives as XRI's `activated` / `deactivated` events, which only the hand that
+    ///     holds the object sends.
+    ///   - A (the right controller's primary button) plants it: it leaves the hand and stands upright with its spikes
+    ///     on the ground under it, facing the way it was held. Taking hold of it again pulls it out.
+    /// Let go without planting, it goes back to where it stood.
+    ///
+    /// Why A, whichever hand holds the frame, and not "A or X by hand": X (the left primary button) is push-to-talk
+    /// to the other players (PlayerVoice), and B is "Hold B to ask Vincent" (SpeechToProxy). A is bound by nothing
+    /// else in the project. The action is made here in code, as SpeechToProxy and PlayerVoice make theirs, so no
+    /// input action asset changes, and it is enabled only while the frame is held: the rest of the time A is free.
+    ///
     /// Every length here is in PLAYER metres and is multiplied by MetresToWorld (the layout's rigScale), given in Bind.
     /// It knows nothing about the painting or the viewpoint: CT_PerspectiveFrame does.
     /// </summary>
@@ -40,10 +48,18 @@ namespace InnerFrame.CafeTerrace
         /// <summary>Planted, with where it stands (world).</summary>
         public event Action<Pose> PlantedAt;
         public event Action PulledUp;
+        /// <summary>The trigger, pressed and let go, by the hand that holds the frame (only while it is held).</summary>
+        public event Action TriggerDown, TriggerUp;
+
+        /// <summary>The button that plants the frame: A, on the right controller.</summary>
+        public const string PlantBinding = "<XRController>{RightHand}/primaryButton";
+        public const string PlantActionName = "Plant the perspective frame";
+        /// <summary>The plant action (play mode only; null in edit mode). Enabled while the frame is held.</summary>
+        public InputAction PlantAction { get; private set; }
 
         XRGrabInteractable grab;
         Rigidbody body;
-        bool planting, returning, heldByCode;
+        bool planting, returning, heldByCode, hooked;
         float returnT;
         Pose returnFrom;
 
@@ -58,25 +74,46 @@ namespace InnerFrame.CafeTerrace
             Rest = rest;
             Place(rest);
             AtRest = true; Planted = false; returning = false;
+            Hook();   // also here: in edit mode (the checks) OnEnable does not run
         }
 
-        void OnEnable()
+        void Awake()
         {
-            Grab.selectEntered.AddListener(OnGrabbed);
-            Grab.selectExited.AddListener(OnReleased);
-            Grab.activated.AddListener(OnTrigger);
+            if (!Application.isPlaying) return;
+            PlantAction = new InputAction(PlantActionName, InputActionType.Button, PlantBinding);
+            PlantAction.performed += _ => { if (Held) TryPlant(); };
         }
+
+        void OnEnable() => Hook();
 
         void OnDisable()
         {
             Grab.selectEntered.RemoveListener(OnGrabbed);
             Grab.selectExited.RemoveListener(OnReleased);
-            Grab.activated.RemoveListener(OnTrigger);
+            Grab.activated.RemoveListener(OnTriggerDown);
+            Grab.deactivated.RemoveListener(OnTriggerUp);
+            hooked = false;
+            PlantAction?.Disable();
+        }
+
+        void OnDestroy() => PlantAction?.Dispose();
+
+        void Hook()
+        {
+            if (hooked) return;
+            hooked = true;
+            Grab.selectEntered.AddListener(OnGrabbed);
+            Grab.selectExited.AddListener(OnReleased);
+            Grab.activated.AddListener(OnTriggerDown);
+            Grab.deactivated.AddListener(OnTriggerUp);
         }
 
         void OnGrabbed(SelectEnterEventArgs _) => Began();
         void OnReleased(SelectExitEventArgs _) => Ended();
-        void OnTrigger(ActivateEventArgs _) => TryPlant();
+        // XRI can send a deactivate without the activate before it (selected while the trigger was down): the
+        // listener keeps its own state, so an unmatched TriggerUp does nothing there
+        void OnTriggerDown(ActivateEventArgs _) { if (Held && !Planted) TriggerDown?.Invoke(); }
+        void OnTriggerUp(DeactivateEventArgs _) => TriggerUp?.Invoke();
 
         /// <summary>Takes hold of it without a hand, through the same path as a grab: for the checks, which then move
         /// it themselves. LetGo ends it.</summary>
@@ -88,11 +125,13 @@ namespace InnerFrame.CafeTerrace
             returning = false;
             bool wasPlanted = Planted;
             Planted = false; AtRest = false;
+            PlantAction?.Enable();
             if (wasPlanted) PulledUp?.Invoke(); else Taken?.Invoke();
         }
 
         void Ended()
         {
+            PlantAction?.Disable();
             if (planting || Planted) return;
             returning = true; returnT = 0f;
             returnFrom = new Pose(transform.position, transform.rotation);
@@ -121,6 +160,7 @@ namespace InnerFrame.CafeTerrace
             planting = false;
             heldByCode = false;
             returning = false;
+            PlantAction?.Disable();
             Place(pose);
             Planted = true; AtRest = false;
             PlantedAt?.Invoke(pose);

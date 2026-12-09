@@ -110,7 +110,7 @@ namespace InnerFrame.CafeTerrace
                 Quest.Bind(Window, cafe.Vincent, Voice);
                 Sounds = CT_FrameSounds.Attach(gameObject);
                 var sounds = Sounds;
-                Window.Chimed += () => sounds.Chime(frame.transform.position);
+                Window.Chimed += _ => sounds.Chime(frame.transform.position);
                 // each release of the trigger: one hint, in the visitor's own left and right (CT_FrameHints)
                 Window.LookEnded += released => { if (released) voice.Hint(CT_FrameHints.For(window)); };
                 frame.Taken += voice.PrewarmHints;

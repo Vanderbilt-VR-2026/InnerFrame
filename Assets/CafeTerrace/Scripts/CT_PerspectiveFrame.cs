@@ -12,8 +12,11 @@ namespace InnerFrame.CafeTerrace
         Carried,   // in a hand, too far from the painter's spot for the picture to show
         Warm,      // in a hand, near enough and turned enough that looking would show the picture
         Found,     // in a hand, standing on the painter's spot and facing his way
-        Planted,   // standing in the ground (from the found place it shows the picture by itself: ViewingPlanted)
+        Planted,   // standing in the ground (planted right, from the found place it shows the picture by itself: ViewingPlanted)
     }
+
+    /// <summary>Where a chime comes from: arriving on the found place while looking, or planting the frame there.</summary>
+    public enum CT_ChimeKind { Arrival, Plant }
 
     /// <summary>
     /// "The Little Window": Vincent's perspective frame. The visitor holds the trigger to LOOK through it; only then is
@@ -23,11 +26,18 @@ namespace InnerFrame.CafeTerrace
     /// and one chime per arrival. Letting go of the trigger ends the look and raises LookEnded(true), which
     /// Vincent's hints listen to. Planting the frame there is what the scene waits for.
     ///
-    /// PLANTED, nobody holds it, so there is no trigger: the picture shows by itself, full strength with the gold
-    /// edge, while the visitor's head is in the found disc and their face is turned within foundYawDegrees of his
-    /// heading (ViewingPlanted), fading in and out at alphaPerSecond. This asks where the VISITOR is, not whether the
-    /// plant was right: from the painter's spot the picture lines up through the frame wherever it stands. A right
-    /// plant chimes once, at the plant; coming back to look later does not chime.
+    /// PLANTED RIGHT (planted while Found, or within the tolerance), nobody holds it, so there is no trigger: the
+    /// picture shows by itself, full strength with the gold edge, while the visitor's head is in the found disc and
+    /// their face is turned within foundYawDegrees of his heading (ViewingPlanted), fading in and out at
+    /// alphaPerSecond. A frame planted WRONG shows nothing, even from the painter's spot: from there the picture would
+    /// line up through it wherever it stands, and showing it would tell the visitor, just after Vincent said "not
+    /// there", that where it stands does not matter. A right plant chimes once, at the plant; coming back to look
+    /// later does not chime.
+    ///
+    /// ONE CHIME FOR ONE MOMENT: the arrival chime and the plant chime are the same sound. When the plant comes within
+    /// SameMomentSeconds of an arrival chime (the trigger held, the visitor arrives and presses A at once: in the same
+    /// frame, or the next ones), only one sounds, and it counts as the plant's: the arrival's is not played again
+    /// and is counted in ArrivalChimesTakenOver. Further apart, they are two moments and two chimes.
     ///
     /// How near is measured from the visitor's HEAD; which way is measured from the FRAME. Both on the ground: height,
     /// pitch and roll are ignored. Every length is in PLAYER metres (multiplied by the layout's rigScale, given in
@@ -78,13 +88,21 @@ namespace InnerFrame.CafeTerrace
         /// ended because the frame was planted or let go.</summary>
         public event Action<bool> LookEnded;
         /// <summary>Once per arrival on the found place, the first moment the visitor is looking from it; and once
-        /// when the frame is planted right. Never for the planted view.</summary>
-        public event Action Chimed;
+        /// when the frame is planted right. Never for the planted view. One sound each; see SameMomentSeconds.</summary>
+        public event Action<CT_ChimeKind> Chimed;
+
+        /// <summary>A plant this soon after an arrival chime (seconds of the frame's own clock) is the same moment:
+        /// one chime, the plant's. A frame at 72 Hz is 0.014 s; a person pressing "at once" is within about 0.1 s.</summary>
+        public const float SameMomentSeconds = 0.1f;
 
         public CT_FrameState State { get; private set; } = CT_FrameState.Stowed;
         public bool Looking { get; private set; }
-        /// <summary>Chimes so far (for the checks).</summary>
+        /// <summary>Chimes sounded so far (for the checks).</summary>
         public int ChimeCount { get; private set; }
+        /// <summary>Arrival chimes that a plant at the same moment took over (one sound, counted once, as the plant's).</summary>
+        public int ArrivalChimesTakenOver { get; private set; }
+        /// <summary>What the last chime that sounded stands for.</summary>
+        public CT_ChimeKind LastChime { get; private set; }
         /// <summary>0 or 1: the gold inner edge.</summary>
         public float EdgeStrength { get; private set; }
         public float MetresToWorld => metresToWorld;
@@ -101,7 +119,7 @@ namespace InnerFrame.CafeTerrace
         public float TurnBy { get; private set; } = 180f;
         /// <summary>Between the way the visitor's FACE points (on the ground) and the painter's heading, 0 to 180.</summary>
         public float HeadYawError { get; private set; } = 180f;
-        /// <summary>Planted, and the visitor's head in the found disc, facing his way: the picture shows, no trigger.</summary>
+        /// <summary>Planted RIGHT, and the visitor's head in the found disc, facing his way: the picture shows, no trigger.</summary>
         public bool ViewingPlanted { get; private set; }
         public bool WithinTolerance { get; private set; }
         public bool PlantedCorrect { get; private set; }
@@ -120,6 +138,7 @@ namespace InnerFrame.CafeTerrace
             FoundId = Shader.PropertyToID("_Found"), EdgeColorId = Shader.PropertyToID("_EdgeColor");
 
         bool chimedThisArrival;
+        float clock, lastChimeAt = float.NegativeInfinity;   // the frame's own time (Step's dt), so the checks can drive it
         CT_FrameCarry carry;
         MaterialPropertyBlock block;
         Quaternion viewRotation = Quaternion.identity;
@@ -209,6 +228,7 @@ namespace InnerFrame.CafeTerrace
 
         public void Step(float dt)
         {
+            clock += Mathf.Max(0f, dt);
             Measure();
             if (Looking && (!Carry.Held || Carry.Planted)) EndLook(false);
             var next = Carry.Planted ? CT_FrameState.Planted
@@ -224,16 +244,15 @@ namespace InnerFrame.CafeTerrace
             }
             // any time away from the found place ends the arrival, however the state left Found (planting sets it directly)
             if (State != CT_FrameState.Found) chimedThisArrival = false;
-            // planted: the picture from the found place, without the trigger (nobody holds the frame). No chime here:
-            // a right plant chimed when it was made (OnPlanted)
-            ViewingPlanted = State == CT_FrameState.Planted && InFoundPlace(ViewingPlanted);
+            // planted right: the picture from the found place, without the trigger (nobody holds the frame). No chime
+            // here: a right plant chimed when it was made (OnPlanted)
+            ViewingPlanted = State == CT_FrameState.Planted && PlantedCorrect && InFoundPlace(ViewingPlanted);
             bool foundAndLooking = Looking && State == CT_FrameState.Found;
             // one chime per arrival: entering the place while looking, or starting to look once there, whichever is first
             if (foundAndLooking && !chimedThisArrival)
             {
                 chimedThisArrival = true;
-                ChimeCount++;
-                Chimed?.Invoke();
+                Ring(CT_ChimeKind.Arrival);
             }
             // nothing in the opening unless the visitor is looking through it, or it is planted and they are on the spot
             bool planted = State == CT_FrameState.Planted;
@@ -272,16 +291,32 @@ namespace InnerFrame.CafeTerrace
             Measure();
             PlantedCorrect = held || WithinTolerance;
             State = CT_FrameState.Planted;
-            ViewingPlanted = InFoundPlace(false);
+            ViewingPlanted = PlantedCorrect && InFoundPlace(false);
             // planted from the found place while looking: the picture stays as it was, no blink off and back
             if (ViewingPlanted) { OverlayAlpha = shown; EdgeStrength = shown; Show(); }
             if (PlantedCorrect)
             {
-                ChimeCount++;   // the one chime for the planted frame
-                Chimed?.Invoke();
+                Ring(CT_ChimeKind.Plant);   // the one chime for the planted frame
                 OnPlantedCorrect.Invoke();
             }
             else OnPlantedWrong.Invoke();
+        }
+
+        /// <summary>One chime, unless it is a plant at the same moment as an arrival chime: that one is already
+        /// sounding (the same sound), so it becomes the plant's, and no second one starts on top of it.</summary>
+        void Ring(CT_ChimeKind kind)
+        {
+            if (kind == CT_ChimeKind.Plant && LastChime == CT_ChimeKind.Arrival && ChimeCount > 0 && clock - lastChimeAt <= SameMomentSeconds)
+            {
+                ArrivalChimesTakenOver++;
+                LastChime = CT_ChimeKind.Plant;
+                lastChimeAt = clock;
+                return;
+            }
+            ChimeCount++;
+            LastChime = kind;
+            lastChimeAt = clock;
+            Chimed?.Invoke(kind);
         }
 
         void Show()

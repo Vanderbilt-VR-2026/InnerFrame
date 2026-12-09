@@ -8,6 +8,7 @@ using InnerFrame.CafeTerrace.EditorTools;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using Debug = UnityEngine.Debug;
@@ -121,8 +122,12 @@ namespace InnerFrame.CafeTerrace
             Check(!plant.Contains("secondaryButton") && !plant.Contains("{LeftHand}"),
                 "planting is bound to neither B or Y (secondaryButton: Ask Vincent) nor X (the left primaryButton: talk to players)");
             Check(SpeechToProxy.ButtonKey == "B", $"asking Vincent is still on B: \"Hold {SpeechToProxy.ButtonKey} to ask Vincent\"");
-            string find = CT_FrameQuest.HintFor(CT_FrameStep.FindThePainting);
-            Check(find.Contains("trigger") && find.Contains("{A}"), $"the hint names the input: \"{find}\"");
+            Check(CT_FrameQuest.LineHoldToLook.Contains("trigger") && CT_FrameQuest.LinePlantOrPutDown.Contains("{A}") && !CT_FrameQuest.LinePlantOrPutDown.Contains("{B}"),
+                $"the hints name the inputs: \"{CT_FrameQuest.LineHoldToLook}\", \"{CT_FrameQuest.LinePlantOrPutDown}\"");
+            var lines = new[] { CT_FrameHint.ReadyToLook, CT_FrameHint.Looking, CT_FrameHint.Looked, CT_FrameHint.PlantedRight }.Select(CT_FrameQuest.TextFor).ToList();
+            Check(lines.All(t => !string.IsNullOrEmpty(t.title) && !string.IsNullOrEmpty(t.line) && !t.title.Contains('\n') && !t.line.Contains('\n')
+                                 && t.line.Count(ch => ch == '{') <= 1),
+                "every hint is one title and one line, never more rows (and at most one button in a circle)");
         }
 
         static void Check(bool ok, string what) { log.Add((ok ? "PASS " : "FAIL ") + what); if (ok) passed++; else failures++; }
@@ -270,13 +275,21 @@ namespace InnerFrame.CafeTerrace
             float restToSpot = Flat(carry.transform.position - cafe.PainterPose.position) / m;
             Check(restToSpot > w.foundRadius + 0.3f, at + $"its rest is not the answer: {restToSpot:F2} player m from the painter's spot");
 
-            Check(quest.State == CT_FrameStep.TakeTheFrame && quest.HintTitle == "Take the frame" && quest.LastLine == CT_FrameQuest.LineTake, at + $"the steps start at \"{quest.HintTitle}\" with Vincent's first line");
+            var ui = quest.UI;
+            for (int k = 0; k < 60; k++) quest.Step(1f / 60f);
+            Check(quest.State == CT_FrameStep.TakeTheFrame && quest.LastLine == CT_FrameQuest.LineTake, at + "the steps start at \"Take the frame\" with Vincent's first line");
+            Check(quest.Hint == CT_FrameHint.None && quest.HintLine == null && ui != null && !ui.HintVisible, at + "NOT IN A HAND, NOT PLANTED RIGHT (untaken): no hint");
             var head = new GameObject("CT_CheckHead").transform; w.Head = head;
             Quaternion heading = cafe.PainterPose.rotation; Vector3 spot = cafe.PainterPose.position, eyeUp = Vector3.up * 1.6f * m;
-            void Hold(Vector3 headOnGround, float turned)
+            // the head there and the frame in its hand, turned `turned` from his heading; no time passes
+            void Place(Vector3 headOnGround, float turned)
             {
                 head.position = headOnGround + eyeUp;
                 carry.transform.SetPositionAndRotation(head.position + heading * Quaternion.Euler(0f, turned, 0f) * new Vector3(0f, -0.1f, 0.45f) * m, heading * Quaternion.Euler(10f, turned, 4f));
+            }
+            void Hold(Vector3 headOnGround, float turned)
+            {
+                Place(headOnGround, turned);
                 for (int k = 0; k < 60; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); }
             }
             // the trigger, through XRI's own events on the frame's grab: what the holding hand sends
@@ -291,7 +304,7 @@ namespace InnerFrame.CafeTerrace
             carry.Take();
             Hold(spot + heading * Vector3.back * (w.ghostAppear + 1f) * m, 0f);
             Check(w.State == CT_FrameState.Carried && w.OverlayAlpha == 0f, at + $"taken, beyond ghostAppear: Carried, no picture ({w.Distance:F2} player m)");
-            Check(quest.State == CT_FrameStep.FindThePainting && quest.HintTitle == "Find where the painting is" && quest.LastLine == CT_FrameQuest.LineFind, at + "taking it moves the steps to \"Find where the painting is\"");
+            Check(quest.State == CT_FrameStep.FindThePainting && quest.HintTitle == CT_FrameQuest.TitleFind && quest.LastLine == CT_FrameQuest.LineFind, at + "taking it moves the steps to \"Find where the painting is\"");
             Press();
             Hold(spot + heading * Vector3.back * w.ghostHalf * m, 0f);
             Check(w.Looking && w.State == CT_FrameState.Warm && Mathf.Abs(w.Score - 0.5f) < 0.01f && Mathf.Abs(w.OverlayAlpha - 0.5f * w.maxAlpha) < 0.01f, at + $"at ghostHalf, looking: Warm, score {w.Score:F3}, alpha {w.OverlayAlpha:F3}");
@@ -316,7 +329,7 @@ namespace InnerFrame.CafeTerrace
             planted = carry.TryPlant();
             for (int k = 0; k < 5; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); }
             Check(planted && w.PlantedCorrect && right == 1 && wrong == 1 && lost == 1, at + $"planted there: OnPlantedCorrect once, no OnLostFound for it (right {right}, wrong {wrong}, lost {lost})");
-            Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.HintTitle == "A night without black" && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
+            Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.Hint == CT_FrameHint.PlantedRight && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
             Check(entered.SequenceEqual(new[] { CT_FrameStep.FindThePainting, CT_FrameStep.NightWithoutBlack }), at + $"the steps were entered in order, each once: {string.Join(", ", entered)}");
             Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 4, at + $"four lines given to Vincent in all: {quest.LinesGiven}");
 
@@ -421,8 +434,8 @@ namespace InnerFrame.CafeTerrace
             planted = carry.TryPlant();
             Check(planted && w.PlantedCorrect && w.ChimeCount == chimes0 + 1 && sounds.ChimesPlayed == played0 + 1, at + "planted there with A, no trigger: one chime, at the plant" + Seen());
             Stand(spot, hisYaw);
-            Check(w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f && !w.Looking && !carry.Held,
-                at + "PLANTED, THE VISITOR IN THE DISC facing his way: the full picture and the gold edge, though nobody holds it or the trigger" + Seen());
+            Check(w.PlantedCorrect && w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f && !w.Looking && !carry.Held,
+                at + "PLANTED RIGHT, THE VISITOR IN THE DISC facing his way: the full picture and the gold edge, though nobody holds it or the trigger" + Seen());
             Stand(away, hisYaw);
             Check(!w.ViewingPlanted && !w.overlay.enabled && w.OverlayAlpha == 0f && w.EdgeStrength == 0f, at + "PLANTED, THE VISITOR OUTSIDE THE DISC: no picture" + Seen());
             Stand(spot + heading * Vector3.right * (w.foundRadius - 0.02f) * m, hisYaw);
@@ -444,14 +457,120 @@ namespace InnerFrame.CafeTerrace
             Check(w.Looking && w.OverlayAlpha == 1f && w.ChimeCount == chimes0 + 2, at + "looking from the found place again: that arrival's chime" + Seen());
             planted = carry.TryPlant();
             Check(planted && w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f, at + "planted while looking from there: the picture stays, no blink off and back" + Seen());
-            Check(w.ChimeCount == chimes0 + 3, at + "and the plant has its own chime" + Seen());
+            Check(w.ChimeCount == chimes0 + 3 && w.LastChime == CT_ChimeKind.Plant, at + "a second after arriving, the plant has its own chime: two moments, two chimes" + Seen());
             Release();
             carry.Take();
             Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
             planted = carry.TryPlant();
             Stand(spot, hisYaw);
-            Check(planted && !w.PlantedCorrect && w.ViewingPlanted && w.overlay.enabled && w.ChimeCount == chimes0 + 3,
-                at + "planted a metre too far, then looking from the spot: the picture shows (it asks where the visitor stands), no chime (the plant was wrong)" + Seen());
+            Check(planted && !w.PlantedCorrect && !w.ViewingPlanted && !w.overlay.enabled && w.OverlayAlpha == 0f && w.EdgeStrength == 0f && w.ChimeCount == chimes0 + 3,
+                at + "PLANTED WRONG (a metre too far), THE VISITOR IN THE DISC facing his way: no picture, no gold edge, no chime" + Seen());
+            Stand(spot + heading * Vector3.right * 0.1f * m, hisYaw - 3f);
+            Check(!w.ViewingPlanted && !w.overlay.enabled, at + "planted wrong, anywhere in the disc: still nothing" + Seen());
+
+            // ---- one chime for one moment: arriving while looking and pressing A at once sound once, as the plant ----
+            void Arrive(int extraFrames, float frameSeconds, out int sounded, out int heard, out int takenOver)
+            {
+                carry.Take(); Release();
+                Hold(away, 0f); Press(); Hold(away, 0f);   // looking, not there yet
+                int c0 = w.ChimeCount, s0 = sounds.ChimesPlayed, t0 = w.ArrivalChimesTakenOver;
+                Place(spot, 0f);
+                w.Step(frameSeconds);                       // this frame it arrives: the arrival chime
+                for (int k = 0; k < extraFrames; k++) w.Step(frameSeconds);
+                carry.TryPlant();                           // and A, in that same frame (extraFrames 0) or later
+                sounded = w.ChimeCount - c0; heard = sounds.ChimesPlayed - s0; takenOver = w.ArrivalChimesTakenOver - t0;
+                Release();
+            }
+            Arrive(0, 1f / 72f, out int sounded, out int heard, out int taken);
+            Check(sounded == 1 && heard == 1 && taken == 1 && w.PlantedCorrect && w.LastChime == CT_ChimeKind.Plant,
+                at + $"THE SAME FRAME, TWO SOURCES (arriving while looking, and A): one chime plays, and it is the plant's (sounded {sounded}, played {heard}, arrival taken over {taken}, last {w.LastChime})");
+            Arrive(3, 1f / 72f, out sounded, out heard, out taken);
+            Check(sounded == 1 && heard == 1 && taken == 1 && w.LastChime == CT_ChimeKind.Plant,
+                at + $"A in the third frame after arriving (0.04 s at 72 Hz): still one chime, the plant's (sounded {sounded}, played {heard})");
+            Arrive(36, 1f / 72f, out sounded, out heard, out taken);
+            Check(sounded == 2 && heard == 2 && taken == 0 && w.LastChime == CT_ChimeKind.Plant,
+                at + $"A half a second after arriving: two moments, two chimes (sounded {sounded}, played {heard}); {CT_PerspectiveFrame.SameMomentSeconds} s is the same moment");
+            Check(sounds.ChimesPlayed - played0 == w.ChimeCount - chimes0, at + $"every chime that sounded reached CT_FrameSounds, and no other ({sounds.ChimesPlayed - played0})");
+
+            // ---- the hint: one title (the goal), one line (the action), from the frame and the hand ----
+            void Tick(float seconds) { for (int k = 0, n = Mathf.RoundToInt(seconds * 60f); k < n; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); } }
+            var plate = ui.LayoutRoot.GetComponentsInChildren<VG_Hint>(true).FirstOrDefault();
+            Check(plate != null && ui.settings != null && ui.settings.name == CT_FrameQuest.DialogueSettingsName,
+                at + $"the hint is the shared dialogue UI's (VG_Hint), with the Cafe's settings: {(ui.settings != null ? ui.settings.name : "none")}");
+            if (plate == null) return;
+            Text Part(string name) => plate.transform.Find(name)?.GetComponent<Text>();
+            Text titleText = Part("Title"), before = Part("Line"), after = Part("LineAfter"), extra = Part("Instruction"), letter = Part("Key/Letter");
+            var key = plate.transform.Find("Key");
+            bool Active(Component c) => c != null && c.gameObject.activeSelf;
+            // what the plate shows, read back from its own texts: the title row, and the line with its button in braces
+            (string title, string line, int rows) OnPlate() => (Active(titleText) ? titleText.text : null,
+                before.text + (Active(key) && letter != null ? $" {{{letter.text}}} {after.text}" : ""),
+                (Active(titleText) ? 1 : 0) + 1 + (Active(extra) ? extra.text.Split('\n').Length : 0));
+            var plateRect = plate.transform.Find("Plate") as RectTransform ?? (RectTransform)plate.transform;
+            // seen from the eye looking through the opening (90 degrees): the plate is above it, never over it, in view,
+            // its lower edge at the settings' distance (the size it is designed for)
+            void ExpectAboveTheFrame(string what)
+            {
+                var opening = w.overlay.transform;
+                var eye = new GameObject("check eye").AddComponent<Camera>();
+                eye.transform.SetPositionAndRotation(head.position, Quaternion.LookRotation(opening.position - head.position, Vector3.up));
+                eye.fieldOfView = 90f; eye.aspect = 1f;
+                Rect Seen(Vector3[] c)
+                {
+                    var v = c.Select(p => eye.WorldToViewportPoint(p)).ToArray();
+                    return v.Any(p => p.z <= 0f) ? new Rect(-9f, -9f, 0f, 0f) : Rect.MinMaxRect(v.Min(p => p.x), v.Min(p => p.y), v.Max(p => p.x), v.Max(p => p.y));
+                }
+                var pc = new Vector3[4]; plateRect.GetWorldCorners(pc);
+                Rect p = Seen(pc), o = Seen(new[] { opening.TransformPoint(-0.5f, -0.5f, 0f), opening.TransformPoint(0.5f, -0.5f, 0f), opening.TransformPoint(0.5f, 0.5f, 0f), opening.TransformPoint(-0.5f, 0.5f, 0f) });
+                float lower = Vector3.Distance(head.position, (pc[0] + pc[3]) * 0.5f);
+                UnityEngine.Object.DestroyImmediate(eye.gameObject);
+                Check(p.width > 0f && p.yMin >= o.yMax && !p.Overlaps(o) && p.xMin >= 0f && p.xMax <= 1f && p.yMax <= 1f && Mathf.Abs(lower - ui.settings.distance) < 0.01f,
+                    at + $"{what}: the plate above the opening, not over it: plate y {p.yMin:F2}-{p.yMax:F2} x {p.xMin:F2}-{p.xMax:F2}, opening y {o.yMin:F2}-{o.yMax:F2} " +
+                         $"(of a 90-degree view through it); its lower edge {lower:F2} m from the eye (settings {ui.settings.distance})");
+            }
+            void ExpectHint(CT_FrameHint kind, string what)
+            {
+                Tick(1f);
+                var (t, l) = CT_FrameQuest.TextFor(kind);
+                var (st, sl, rows) = OnPlate();
+                Check(quest.Hint == kind && ui.HintVisible && st == t && sl == l && rows == 2 && ui.HintTitle == t && ui.HintLine == l,
+                    at + $"{what}: \"{st}\" / \"{sl}\" ({rows} rows, visible {ui.HintVisible})");
+                ExpectAboveTheFrame(what.Split(':')[0]);
+            }
+            void ExpectNoHint(string what)
+            {
+                Tick(1f);
+                Check(quest.Hint == CT_FrameHint.None && !ui.HintVisible && quest.HintLine == null, at + $"{what}: no hint (visible {ui.HintVisible})");
+            }
+            carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
+            Check(carry.TryPlant() && !w.PlantedCorrect, at + "planted a metre too far, for the hint");
+            ExpectNoHint("NOT IN A HAND, PLANTED WRONG");
+            carry.Take(); Hold(away, 0f);
+            ExpectHint(CT_FrameHint.ReadyToLook, "A. in a hand, not looked through since it was taken");
+            string titleA = ui.HintTitle;
+            Press();
+            ExpectHint(CT_FrameHint.Looking, "B. the trigger held");
+            Check(ui.HintTitle == titleA, at + $"B keeps A's title: \"{ui.HintTitle}\"");
+            Release();
+            ExpectHint(CT_FrameHint.Looked, "C. in a hand, looked through, the trigger let go");
+            Press(); Tick(0.2f); Release();
+            ExpectHint(CT_FrameHint.Looked, "C again after another look (not A, it has been looked through)");
+            carry.LetGo();
+            ExpectNoHint("NOT IN A HAND (let go, going back to its rest), NOT PLANTED");
+            carry.Take(); Hold(away, 0f);
+            ExpectHint(CT_FrameHint.ReadyToLook, "taken again: A again (the look counts since it was taken)");
+            Press(); Hold(spot, 0f); Release(); Tick(0.1f);
+            Check(w.State == CT_FrameState.Found && quest.Hint == CT_FrameHint.Looked, at + "on the found place, let go of the trigger: C (plant it here)");
+            planted = carry.TryPlant();
+            ExpectHint(CT_FrameHint.PlantedRight, "D. planted right");
+            Stand(away, hisYaw); Tick(0.5f);
+            ExpectHint(CT_FrameHint.PlantedRight, "D. planted right, the visitor away from the spot: still D");
+            float lineToTitle = ui.settings.lineCap / ui.settings.titleCap;
+            Check(Active(titleText) && before.fontSize < titleText.fontSize, at + $"the line is smaller than the title: font size {before.fontSize} under {titleText.fontSize} " +
+                $"(the settings' caps {ui.settings.lineCap:F3} / {ui.settings.titleCap:F3} degrees, the line {lineToTitle:P0} of the title)");
+            carry.Take(); Hold(away, 0f);
+            ExpectHint(CT_FrameHint.ReadyToLook, "pulled out again: A");
+            Release();
 
             // ---- the cooldown, under a mash: a release every 0.1 s for 4 s ----
             var mash = new GameObject("CT_CheckVoice").AddComponent<CT_FrameVoice>();

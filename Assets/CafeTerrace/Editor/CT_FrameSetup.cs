@@ -29,10 +29,10 @@ namespace InnerFrame.CafeTerrace.EditorTools
         public const string WindowMaterialPath = MaterialsDir + "/CT_FrameWindow.mat";
         public const string PaintingPath = CT_FrameAssets.Root + "/Textures/CT_FramePainting.png";
         public const int PaintingMaxSize = 2048;
-        // What the edit-mode render must leave out besides the view's own list: the crowd stands in its bind pose
-        // (arms out) until Play animates it, and people frozen like that are not what the painter saw.
-        public static readonly string[] PaintingAlsoHides = { "CT_CafeCrowd" };
         public const string PrefabPath = CT_FrameAssets.Root + "/Resources/" + CT_FrameBootstrap.PrefabName + ".prefab";
+        // the frame's hint (CT_FrameQuest): this scene's settings for the shared dialogue UI, made from the Starry Night's
+        public const string DialogueSettingsPath = CT_FrameAssets.Root + "/Resources/" + CT_FrameQuest.DialogueSettingsName + ".asset";
+        public const string DialogueSettingsSource = "Assets/VanGogh/Prefabs/VG_Dialogue_StarryNight.asset";
 
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Build Prefab")]
         public static void Build()
@@ -51,7 +51,11 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 m.SetTexture("_BaseMap", Load<Texture2D>(CT_FrameAssets.WiresPath));
                 m.SetColor("_BaseColor", WiresTint);
             });
-            RenderPainting();
+            // the picture is rendered in Play mode, where the crowd stands as it does for the visitor (CT_FramePicture);
+            // here only its import settings
+            if (!File.Exists(PaintingPath)) throw new Exception($"[CT Frame] No {PaintingPath}: run Tools > InnerFrame > Cafe Terrace > Perspective Frame > Render Picture in Play Mode first.");
+            ImportPainting();
+            MakeDialogueSettings();
             var picture = Material(WindowMaterialPath, "InnerFrame/CafeTerrace/FrameWindow", m =>
             {
                 m.SetTexture("_BaseMap", Load<Texture2D>(PaintingPath));
@@ -134,22 +138,28 @@ namespace InnerFrame.CafeTerrace.EditorTools
             if (exists) PrefabUtility.UnloadPrefabContents(root); else UnityEngine.Object.DestroyImmediate(root);
         }
 
-        /// <summary>The picture in the opening: the layout's "painting" view (the painter's own eye), rendered by CT_Shots
-        /// from the scene as built, so it shows exactly the geometry the visitor stands in. Our render, not the canvas.</summary>
-        static void RenderPainting()
+        /// <summary>The settings of the frame's hint on the shared dialogue UI (CT_FrameQuest): a copy of the Starry Night's
+        /// (VG_DialogueSettings: 1.6 m away, a title and a smaller line under it), with no default title, since the
+        /// hint always gives its own. Made once, then left alone, so tuning in the Inspector stays (as
+        /// VanGoghAssetSetup does for the shared ones). Batch:
+        ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.EditorTools.CT_FrameSetup.MakeDialogueSettings -quit</summary>
+        [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Make Hint Settings")]
+        public static void MakeDialogueSettings()
         {
-            UnityEditor.SceneManagement.EditorSceneManager.OpenScene(CT_Setup.ScenePath, UnityEditor.SceneManagement.OpenSceneMode.Single);
-            var cafe = UnityEngine.Object.FindAnyObjectByType<CT_Bootstrap>();
-            if (cafe == null) throw new Exception("[CT Frame] No CT_Bootstrap in " + CT_Setup.ScenePath);
-            var shot = cafe.layout.shots.FirstOrDefault(s => s.name == CT_FrameBootstrap.PaintingShot);
-            if (shot.name != CT_FrameBootstrap.PaintingShot) throw new Exception($"[CT Frame] The layout has no \"{CT_FrameBootstrap.PaintingShot}\" view");
-            var world = cafe.BuildWorld();
-            foreach (string name in PaintingAlsoHides) { var t = world.Find(name); if (t != null) t.gameObject.SetActive(false); }
-            byte[] png = CT_Shots.RenderShot(cafe.layout, world, shot);
-            UnityEngine.Object.DestroyImmediate(world.gameObject);
-            if (Application.isBatchMode)   // drop the scene unsaved, as CT_Shots does
-                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
-            if (!File.Exists(PaintingPath) || !File.ReadAllBytes(PaintingPath).SequenceEqual(png)) File.WriteAllBytes(PaintingPath, png);
+            if (AssetDatabase.LoadAssetAtPath<VG_DialogueSettings>(DialogueSettingsPath) != null) return;
+            var source = Load<VG_DialogueSettings>(DialogueSettingsSource);
+            var settings = UnityEngine.Object.Instantiate(source);
+            settings.hintTitle = "";
+            Directory.CreateDirectory(Path.GetDirectoryName(DialogueSettingsPath));
+            AssetDatabase.CreateAsset(settings, DialogueSettingsPath);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[CT Frame] hint settings made: {DialogueSettingsPath} (from {DialogueSettingsSource}): title {settings.titleCap:F3} deg, line {settings.lineCap:F3} deg ({settings.lineCap / settings.titleCap:P0} of the title), {settings.distance} m");
+        }
+
+        /// <summary>The picture's import settings. The picture itself, the layout's "painting" view from the painter's
+        /// own eye, is rendered in Play mode by CT_FramePicture.</summary>
+        public static void ImportPainting()
+        {
             AssetDatabase.Refresh();
             var i = AssetImporter.GetAtPath(PaintingPath) as TextureImporter;
             i.textureType = TextureImporterType.Default; i.sRGBTexture = true; i.alphaSource = TextureImporterAlphaSource.None;

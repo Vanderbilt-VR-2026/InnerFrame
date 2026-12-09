@@ -40,6 +40,7 @@ public static class NetworkPlayerPrefabBuilder
         root.AddComponent<VincentLink>(); // shared Vincent: questions and answers for the room
         root.AddComponent<MirrorLink>(); // shared mirror scene (Painted Bedroom, #77)
         root.AddComponent<StarryNightLink>(); // shared night: progress, lantern, sketchbook, page (The Starry Night)
+        root.AddComponent<AlmondLink>(); // shared studio: the story, the blossoms, the brush (Almond Studio)
 
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
     }

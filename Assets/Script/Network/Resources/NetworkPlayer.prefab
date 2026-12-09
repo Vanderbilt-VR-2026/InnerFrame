@@ -215,6 +215,7 @@ GameObject:
   - component: {fileID: 1201154174273751068}
   - component: {fileID: 7479601351301464525}
   - component: {fileID: 6656572657785465561}
+  - component: {fileID: 4592548581106864218}
   m_Layer: 0
   m_Name: NetworkPlayer
   m_TagString: Untagged
@@ -263,6 +264,7 @@ MonoBehaviour:
   - {fileID: 1201154174273751068}
   - {fileID: 7479601351301464525}
   - {fileID: 6656572657785465561}
+  - {fileID: 4592548581106864218}
   - {fileID: 5005835080729303840}
   - {fileID: 4186508097572093891}
   - {fileID: 9045772717903305619}
@@ -422,6 +424,37 @@ MonoBehaviour:
   _Stamp: 
   _Position: []
   _Rotation: []
+--- !u!114 &4592548581106864218
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4079869999034420555}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ccfbce848b1045fa8b68f3a1b739f33, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AlmondLink
+  _LetterTaken:
+    _value: 0
+  _Invited:
+    _value: 0
+  _WindowOpen:
+    _value: 0
+  _BrushTaken:
+    _value: 0
+  _Done:
+    _value: 0
+  _Blossoms: 
+  _Holding:
+    _value: 0
+  _Stamp: 0
+  _BrushPosition: {x: 0, y: 0, z: 0}
+  _BrushRotation: {x: 0, y: 0, z: 0, w: 0}
+  _Painting:
+    _value: 0
+  _BeamEnd: {x: 0, y: 0, z: 0}
 --- !u!1 &4751251905416396814
 GameObject:
   m_ObjectHideFlags: 0

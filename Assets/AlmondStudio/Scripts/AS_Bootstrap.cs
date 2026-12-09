@@ -1350,7 +1350,7 @@ namespace InnerFrame.AlmondStudio
                     brushT.SetParent(Game.transform, true);
                     ReturnBrush();
                 }
-                else if (Vector3.Distance(cam.transform.position, brushT.position) <= layout.editorGrabReach)
+                else if (!Game.BrushFollowing && Vector3.Distance(cam.transform.position, brushT.position) <= layout.editorGrabReach)   // not while another player holds it
                 {
                     Game.BrushHeldInEditor = true;
                     brushT.SetParent(cam.transform, false);

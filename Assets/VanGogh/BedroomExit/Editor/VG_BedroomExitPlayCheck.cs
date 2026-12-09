@@ -232,7 +232,9 @@ public static class VG_BedroomExitPlayCheck
                 else if (now - stepSince > 30.0) { Check(false, $"30 s after Back: {scene}"); Finish(); }
                 break;
             case 3:    // the Café from the Gallery: how it starts; then The Bedroom again
-                if (scene == "CafeTerrace" && fader.LastCompletedScene == "CafeTerrace" && now - stepSince > 2.0)
+                // the fade ends between two of the café's Updates: wait for the one that lets its finish plate be pressed
+                var plate = Object.FindAnyObjectByType<CT_ExitTrigger>()?.FinishButton;
+                if (scene == "CafeTerrace" && fader.LastCompletedScene == "CafeTerrace" && now - stepSince > 2.0 && (cafeAnswer.Length == 0 || (plate != null && plate.interactable)))
                 {
                     cafeFromGallery = CafeStart();
                     W($"Café Terrace at Night from the Gallery: {cafeFromGallery}");

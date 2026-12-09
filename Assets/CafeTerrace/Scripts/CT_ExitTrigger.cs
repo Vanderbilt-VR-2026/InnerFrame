@@ -17,6 +17,8 @@ namespace InnerFrame.CafeTerrace
         CT_Bootstrap cafe;
         SpeechToProxy talker;
         Transform finishPlate;
+        Transform figure;
+        Animator animator;
         bool guided, finished, reached;
 
         void Start()
@@ -33,22 +35,10 @@ namespace InnerFrame.CafeTerrace
 
             // #218 creates the scene-owned Vincent under the bootstrap in Awake. Use his Figure and leave the easel.
             talker = cafe.GetComponentInChildren<SpeechToProxy>();
-            Transform figure = talker != null ? talker.transform.Find("Figure") : MakeFigure();
-            var animator = figure != null ? figure.GetComponentInChildren<Animator>() : null;
+            figure = talker != null ? talker.transform.Find("Figure") : MakeFigure();
+            animator = figure != null ? figure.GetComponentInChildren<Animator>() : null;
             if (animator == null || next == null) guided = false;
-            if (guided)
-            {
-                Lead = figure.gameObject.AddComponent<VG_Lead>();
-                Lead.body = figure;
-                Lead.animator = animator;
-                Lead.speed = VG_BedroomExit.Stride * animator.transform.lossyScale.x;
-                float streetHeight = cafe.VincentPose.position.y;
-                Lead.GroundHeight = (x, z) => streetHeight;
-                // Layout metres. Leave the tables on the left, pass the pedestrians and skirt the carriage on its right.
-                var l = cafe.layout;
-                Lead.path = new[] { l.World(0.45f, -1f), l.World(0.45f, 5.8f), l.World(-1.0f, 9.1f),
-                    l.World(-0.75f, 12.3f), l.World(1.35f, 16.0f), l.World(1.35f, l.exitCentre.y) };
-            }
+            if (guided) MakeLead();
 
             Flow = gameObject.AddComponent<VG_ExitFlow>();
             Flow.next = next;
@@ -57,11 +47,28 @@ namespace InnerFrame.CafeTerrace
             Flow.Ask = OpenChoice;
             Flow.goldAfter = float.PositiveInfinity;   // the far end of this walk starts the gold
             Flow.SetOff = SetOff;
-            Flow.Walk = dt => { Lead.Step(dt); return Lead.State == VG_LeadState.Arrived; };
+            Flow.Offers = () => true;   // only once the visitor asks, at the finish plate or by joining him down the street
+            Flow.Walk = dt => { StepLead(dt); return Lead.State == VG_LeadState.Arrived; };
             Flow.Stop = () => Lead.Hold();
             Flow.Focus = () => Lead != null ? Lead.body.position + Vector3.up * 1.25f : (Vector3?)null;
             Flow.ShowVincent = shown => Lead.body.gameObject.SetActive(shown);
             BuildFinishButton();
+        }
+
+        /// <summary>His walk down the street, on his figure.</summary>
+        void MakeLead()
+        {
+            if (Lead != null || animator == null) return;
+            Lead = figure.gameObject.AddComponent<VG_Lead>();
+            Lead.body = figure;
+            Lead.animator = animator;
+            Lead.speed = VG_BedroomExit.Stride * animator.transform.lossyScale.x;
+            float streetHeight = cafe.VincentPose.position.y;
+            Lead.GroundHeight = (x, z) => streetHeight;
+            // Layout metres. Leave the tables on the left, pass the pedestrians and skirt the carriage on its right.
+            var l = cafe.layout;
+            Lead.path = new[] { l.World(0.45f, -1f), l.World(0.45f, 5.8f), l.World(-1.0f, 9.1f),
+                l.World(-0.75f, 12.3f), l.World(1.35f, 16.0f), l.World(1.35f, l.exitCentre.y) };
         }
 
         Transform MakeFigure()
@@ -133,13 +140,14 @@ namespace InnerFrame.CafeTerrace
                 ui = Instantiate(source, cafe.transform);
                 ui.autoStep = false;
             }
-            string[] answers = guided ? new[] { VG_ExitFlow.Follow, VG_ExitFlow.Back } : new[] { VG_ExitFlow.Back };
+            bool onward = guided || joined;
+            string[] answers = onward ? new[] { VG_ExitFlow.Follow, VG_ExitFlow.Back } : new[] { VG_ExitFlow.Back };
             Flow.card = VG_ChoiceCard.Make(cafe.transform, ui, "Vincent",
-                guided ? "Shall we walk a little farther into the night?" : "Ready to return to the Gallery?", answers);
+                onward ? "Shall we walk a little farther into the night?" : "Ready to return to the Gallery?", answers);
             Flow.card.Picked += answer =>
             {
                 if (Flow.CardOpen && !PlayerMenu.MenuOpen && !SceneFader.IsFading)
-                    Flow.Pick(guided ? answer : 1);
+                    Flow.Pick(onward ? answer : 1);
             };
             return false;   // a written invitation; no voice service needed
         }
@@ -170,6 +178,63 @@ namespace InnerFrame.CafeTerrace
                 FinishButton.interactable = !PlayerMenu.MenuOpen && !SceneFader.IsFading && (talker == null || !talker.IsBusy);
             }
             Flow.Step(Time.deltaTime);
+            StepRoomWalk(Time.deltaTime);
+        }
+
+        // ------------------------------------------------------------------------ his walk, shared with the room (CafeLink)
+
+        const float CatchUpAfter = 0.3f, LateAfter = 4f, CatchUpPace = 1.5f;   // metres behind the room's, on the way already when you came in; times his pace
+        const float JoinDistance = 3f;                                          // metres from him at the street's end
+        bool roomWalking, cameLate, joined;
+        float roomWalked;
+
+        /// <summary>Start has run (CafeLink waits for it).</summary>
+        public bool Ready => Flow != null;
+        /// <summary>He has set off here, for whoever asked; and how far he has come, metres (CafeLink sends both).</summary>
+        public bool VincentLeft => Lead != null && Lead.State != VG_LeadState.Idle;
+        public float VincentWalked => Lead != null ? Lead.Walked : 0f;
+
+        /// <summary>
+        /// He has set off in the room, and has come this far (CafeLink, every frame). Someone followed him, so he walks here
+        /// too. Only his walk is shared: the gold and the way on stay with the player who chose them.
+        /// </summary>
+        public void ShareRoom(bool walking, float walked)
+        {
+            if (walking && !roomWalking) { roomWalking = true; cameLate = walked > LateAfter; }
+            roomWalked = Mathf.Max(roomWalked, walked);
+        }
+
+        /// <summary>Another player followed him: he walks here as well, and waits at the street's end. Come up to him there
+        /// and he offers the way on, as he did to them.</summary>
+        void StepRoomWalk(float dt)
+        {
+            if (!roomWalking || animator == null) return;
+            if (Flow.Now == VG_ExitFlow.Beat.Walking || Flow.Now == VG_ExitFlow.Beat.Gold) return;   // the flow steps him
+            if (!VincentLeft)
+            {
+                if (talker != null && talker.IsBusy) return;   // he finishes talking with you first, then catches up
+                MakeLead();
+                SetOff();
+                if (cameLate) // already on his way when you came in: where he is now, at once
+                    for (int i = 0; i < 1000 && Lead.Moving && Lead.Walked < roomWalked - 0.1f; i++) Lead.Step(0.05f);
+            }
+            StepLead(dt);
+            if (Lead.State != VG_LeadState.Arrived || finished || Flow.next == null) return;
+            var eye = Camera.main;
+            if (eye == null) return;
+            Vector3 gap = Lead.body.position - eye.transform.position;
+            gap.y = 0f;
+            if (gap.magnitude > JoinDistance) return;
+            joined = true;
+            FinishVisit();
+        }
+
+        /// <summary>One step of his walk, kept with the room's: a little faster when he is behind (the menu was open here,
+        /// or he was still talking with you).</summary>
+        void StepLead(float dt)
+        {
+            float behind = roomWalked - Lead.Walked;
+            Lead.Step(behind > CatchUpAfter ? dt * CatchUpPace : dt);
         }
 
         void OnTriggerEnter(Collider other)

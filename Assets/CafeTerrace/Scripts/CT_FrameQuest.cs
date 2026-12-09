@@ -13,10 +13,12 @@ namespace InnerFrame.CafeTerrace
     /// Nothing here can fail: a frame planted in the wrong place gets one line from Vincent and can be pulled out again.
     ///
     /// The hint is the shared dialogue UI's hint (VG_DialogueUI.SetHint), on this scene's own instance of it, because
-    /// Vincent's caption rewrites its own hint slot every frame. His lines go the way every scripted line of his goes:
-    /// VincentVoice.Speak for the clip, SpeechToProxy.Say to play it and show its words.
+    /// Vincent's caption rewrites its own hint slot every frame. It names the input: hold the trigger to look through
+    /// the frame, A to plant it. His lines go through CT_FrameVoice, the one channel he also gives his hints on, so a
+    /// story line and a hint never overlap (VincentVoice.Speak for the clip, SpeechToProxy.Say to play it).
     ///
-    /// THE FOUR LINES BELOW ARE PLACEHOLDERS, written by the build, not by the writer. Serena: replace them here.
+    /// THE FOUR LINES AND THE THREE HINT LINES BELOW ARE PLACEHOLDERS, written by the build, not by the writer.
+    /// Serena: replace them here.
     /// </summary>
     public class CT_FrameQuest : MonoBehaviour
     {
@@ -38,13 +40,14 @@ namespace InnerFrame.CafeTerrace
             }
         }
 
+        // {A} draws the A button in a circle (VG_DialogueUI.SetHint)
         public static string HintFor(CT_FrameStep s)
         {
             switch (s)
             {
-                case CT_FrameStep.TakeTheFrame: return "Grip the frame standing beside Vincent";
-                case CT_FrameStep.FindThePainting: return "Walk until the picture sits on the square, then pull the trigger to plant the frame";
-                default: return "Look through the little window";
+                case CT_FrameStep.TakeTheFrame: return "Grip the frame beside Vincent";                  // PLACEHOLDER
+                case CT_FrameStep.FindThePainting: return "Hold the trigger to look; press {A} to plant";  // PLACEHOLDER
+                default: return "Look through the frame where it stands";                              // PLACEHOLDER
             }
         }
 
@@ -64,20 +67,25 @@ namespace InnerFrame.CafeTerrace
         /// <summary>Off: whoever owns it calls Step (the checks).</summary>
         public bool AutoStep { get; set; } = true;
         public bool Bound => frame != null;
+        /// <summary>This scene's own dialogue UI (for the hint; and Vincent's words when he can't speak).</summary>
+        public VG_DialogueUI UI => ui;
 
         CT_PerspectiveFrame frame;
         SpeechToProxy talker;
+        CT_FrameVoice voice;
         VG_DialogueUI ui;
         string pending;
         float pendingAt;
         Coroutine speaking;
 
-        /// <summary>The frame to watch and who speaks. Called once by CT_FrameBootstrap.</summary>
-        public void Bind(CT_PerspectiveFrame frame, SpeechToProxy talker)
+        /// <summary>The frame to watch, who speaks and the channel he speaks on (null: straight to him, as before
+        /// the hints). Called once by CT_FrameBootstrap.</summary>
+        public void Bind(CT_PerspectiveFrame frame, SpeechToProxy talker, CT_FrameVoice voice = null)
         {
             if (this.frame != null) this.frame.OnPlantedWrong.RemoveListener(PlantedWrong);
             this.frame = frame;
             this.talker = talker;
+            this.voice = voice;
             if (frame == null) return;
             frame.OnPlantedWrong.AddListener(PlantedWrong);
             Clock = 0f;
@@ -102,7 +110,12 @@ namespace InnerFrame.CafeTerrace
                     if (frame.State == CT_FrameState.Planted && frame.PlantedCorrect) Enter(CT_FrameStep.NightWithoutBlack);
                     break;
             }
-            if (pending != null && Clock >= pendingAt && (talker == null || !talker.IsBusy) && Application.isPlaying)
+            if (pending != null && Clock >= pendingAt && voice != null)
+            {
+                voice.Story(pending);   // the channel waits for him to be free, and for the cooldown
+                pending = null;
+            }
+            else if (pending != null && Clock >= pendingAt && (talker == null || !talker.IsBusy) && Application.isPlaying)
             {
                 if (speaking != null) StopCoroutine(speaking);
                 speaking = StartCoroutine(Speak(pending));

@@ -84,6 +84,45 @@ namespace InnerFrame.CafeTerrace
         static List<string> log;
         static int passed, failures;
 
+        /// <summary>
+        /// The hint table. Where the painter's spot is from the visitor, in the VISITOR'S OWN frame (x to their right,
+        /// y ahead of their face), in units of foundRadius so the table survives tuning; how the frame is turned from
+        /// the painter's heading, in units of foundYawDegrees (NaN: held the way the face points); the head's pitch
+        /// (down positive); the hint expected. Every case runs at headings 0, 90, 180 and 270 degrees, through the
+        /// frame itself: the trigger pressed and let go through the grab's XRI events.
+        /// </summary>
+        static readonly (float x, float y, float turn, float pitch, CT_HintKind expected, string what)[] HintCases =
+        {
+            ( 3.5f,  0.7f, float.NaN,  20f, CT_HintKind.Right,   "to the right"),
+            (-3.5f, -0.9f, float.NaN,  20f, CT_HintKind.Left,    "to the left"),
+            ( 0.9f,  4.9f, float.NaN,  20f, CT_HintKind.Forward, "ahead"),
+            (-0.7f, -4.4f, float.NaN,  20f, CT_HintKind.Back,    "behind"),
+            ( 2.7f, -2.0f, float.NaN,  20f, CT_HintKind.Right,   "right and behind, right larger"),
+            (-1.6f,  2.9f, float.NaN,  20f, CT_HintKind.Forward, "left and ahead, ahead larger"),
+            ( 6.7f,  8.9f, float.NaN,  20f, CT_HintKind.Forward, "far, past ghostAppear"),
+            ( 2.1f,  0.0f, float.NaN,  20f, CT_HintKind.Right,   "just outside twice foundRadius"),
+            (-3.3f,  0.4f, float.NaN,  80f, CT_HintKind.Left,    "to the left, looking almost straight down"),
+            ( 0.4f, -3.3f, float.NaN, -50f, CT_HintKind.Back,    "behind, looking up"),
+            ( 1.33f, 1.1f, float.NaN,  20f, CT_HintKind.Almost,  "within twice foundRadius"),
+            (-0.44f,-1.67f, float.NaN, 20f, CT_HintKind.Almost,  "within twice foundRadius, behind"),
+            ( 0.44f, 0.22f,  3.3f,     20f, CT_HintKind.Turn,    "on the spot, frame turned right"),
+            (-0.33f, 0.44f, -2.5f,     20f, CT_HintKind.Turn,    "on the spot, frame turned left"),
+            ( 0.22f, 0.11f,  0f,       20f, CT_HintKind.Found,   "on the spot, facing his way"),
+            ( 0f,    0f,     0.4f,     20f, CT_HintKind.Found,   "exactly on it, a little off his heading"),
+        };
+        static readonly float[] HintHeadings = { 0f, 90f, 180f, 270f };
+
+        static void InputBindings()
+        {
+            string plant = CT_FrameCarry.PlantBinding;
+            Check(plant == "<XRController>{RightHand}/primaryButton", $"A plants the frame: {plant}");
+            Check(!plant.Contains("secondaryButton") && !plant.Contains("{LeftHand}"),
+                "planting is bound to neither B or Y (secondaryButton: Ask Vincent) nor X (the left primaryButton: talk to players)");
+            Check(SpeechToProxy.ButtonKey == "B", $"asking Vincent is still on B: \"Hold {SpeechToProxy.ButtonKey} to ask Vincent\"");
+            string find = CT_FrameQuest.HintFor(CT_FrameStep.FindThePainting);
+            Check(find.Contains("trigger") && find.Contains("{A}"), $"the hint names the input: \"{find}\"");
+        }
+
         static void Check(bool ok, string what) { log.Add((ok ? "PASS " : "FAIL ") + what); if (ok) passed++; else failures++; }
         static void Skip(string what) => log.Add("SKIP " + what);
 
@@ -94,6 +133,7 @@ namespace InnerFrame.CafeTerrace
             {
                 Prefab();
                 Numbers();
+                InputBindings();
                 SharedFiles();
                 InScene(null, null);          // the layout as it is
                 InScene(1f, 1.125f);          // the scale the layout is moving to: nothing may be baked
@@ -277,6 +317,108 @@ namespace InnerFrame.CafeTerrace
             Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.HintTitle == "A night without black" && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
             Check(entered.SequenceEqual(new[] { CT_FrameStep.FindThePainting, CT_FrameStep.NightWithoutBlack }), at + $"the steps were entered in order, each once: {string.Join(", ", entered)}");
             Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 4, at + $"four lines given to Vincent in all: {quest.LinesGiven}");
+
+            // ---- looking: the picture only while the trigger is held; one chime per arrival ----
+            var sounds = boot.Sounds; var voice = boot.Voice;
+            Check(sounds != null && voice != null, at + "the bootstrap adds the chime and Vincent's voice channel");
+            if (sounds == null || voice == null) return;
+            voice.AutoStep = false;
+            Vector3 away = spot + heading * Vector3.back * 1.5f * m;
+            carry.Take();
+            int chimes0 = w.ChimeCount, played0 = sounds.ChimesPlayed;
+            string Now() => $" [{w.State}, looking {w.Looking}, alpha {w.OverlayAlpha:F2}, edge {w.EdgeStrength:F0}, chimes +{w.ChimeCount - chimes0}]";
+            Hold(spot, 0f);
+            Check(w.State == CT_FrameState.Found && !w.Looking && w.OverlayAlpha == 0f && !w.overlay.enabled && w.EdgeStrength == 0f && w.ChimeCount == chimes0,
+                at + "on the found place, not looking: no picture, no gold edge, no chime" + Now());
+            Press(); Hold(spot, 0f);
+            Check(w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f && w.ChimeCount == chimes0 + 1, at + "starting to look there: the full picture, the gold edge, one chime" + Now());
+            Hold(spot, 0f); Hold(spot, 0f);
+            Check(w.ChimeCount == chimes0 + 1, at + "two more seconds there, looking: still one chime (not one per frame)" + Now());
+            Release();
+            Check(!w.Looking && w.OverlayAlpha == 0f && !w.overlay.enabled && w.EdgeStrength == 0f, at + "letting go of the trigger hides the picture at once, before the next frame" + Now());
+            Press(); Hold(spot, 0f); Release(); Press(); Hold(spot, 0f);
+            Check(w.ChimeCount == chimes0 + 1, at + "looking again and again without leaving: no new chime (one per arrival, not per press)" + Now());
+            Hold(away, 0f);
+            Check(w.State == CT_FrameState.Warm && w.overlay.enabled && w.EdgeStrength == 0f && w.OverlayAlpha <= w.maxAlpha + 1e-4f && w.OverlayAlpha > 0f,
+                at + $"leaving while looking: Warm, a weaker picture ({w.OverlayAlpha:F2}), no gold" + Now());
+            Hold(spot, 0f);
+            Check(w.ChimeCount == chimes0 + 2, at + "coming back while looking: a second chime" + Now());
+            Release(); Hold(away, 0f); Hold(spot, 0f);
+            Check(w.ChimeCount == chimes0 + 2 && !w.overlay.enabled, at + "coming back without looking: no chime, no picture" + Now());
+            Press(); w.Step(1f / 60f);
+            Check(w.ChimeCount == chimes0 + 3, at + "then looking: that arrival's chime" + Now());
+            Check(sounds.ChimesPlayed - played0 == w.ChimeCount - chimes0, at + $"every chime reached CT_FrameSounds ({sounds.ChimesPlayed - played0})");
+            Release();
+
+            // ---- the hint table: the visitor's own left and right, at four headings ----
+            float r = w.foundRadius, yawUnit = w.foundYawDegrees, vincentYaw = cafe.VincentPose.rotation.eulerAngles.y;
+            var rows = new List<(int c, float heading, Vector3 head, float headYaw, bool found, float yawError, CT_HintKind? got)>();
+            foreach (float yaw in HintHeadings)
+            {
+                var wrongHere = new List<string>();
+                for (int c = 0; c < HintCases.Length; c++)
+                {
+                    var hc = HintCases[c];
+                    var face = Quaternion.Euler(0f, yaw, 0f);
+                    Vector3 ground = spot - face * new Vector3(hc.x * r, 0f, hc.y * r) * m;
+                    head.SetPositionAndRotation(ground + eyeUp, Quaternion.Euler(hc.pitch, yaw, 0f));
+                    float frameYaw = float.IsNaN(hc.turn) ? yaw : heading.eulerAngles.y + hc.turn * yawUnit;
+                    var turnedTo = Quaternion.Euler(0f, frameYaw, 0f);
+                    carry.transform.SetPositionAndRotation(head.position + turnedTo * new Vector3(0f, -0.1f, 0.45f) * m, turnedTo * Quaternion.Euler(10f, 0f, 0f));
+                    Press();
+                    for (int k = 0; k < 10; k++) w.Step(1f / 60f);
+                    int asked = voice.HintsAsked;
+                    Release();
+                    CT_HintKind? got = voice.HintsAsked == asked + 1 ? voice.LastHintKind : null;
+                    rows.Add((c, yaw, head.position, CT_FrameHints.HeadYaw(head), w.WithinTolerance, w.YawError, got));
+                    if (got != hc.expected) wrongHere.Add($"{hc.what}: {(got.HasValue ? got.Value.ToString() : "no hint")}, expected {hc.expected}");
+                }
+                Check(wrongHere.Count == 0, at + $"hints facing {yaw} degrees: {HintCases.Length - wrongHere.Count} of {HintCases.Length} right{(wrongHere.Count > 0 ? ": " + string.Join("; ", wrongHere) : "")}");
+            }
+            CT_HintKind Pure(Vector2 v, (int c, float heading, Vector3 head, float headYaw, bool found, float yawError, CT_HintKind? got) row) =>
+                CT_FrameHints.Classify(v, row.found, row.yawError, r, yawUnit);
+            Check(rows.All(x => x.got == Pure(CT_FrameHints.SpotFromHead(x.head, x.headYaw, spot, m), x)), at + "the frame's hints match CT_FrameHints' own maths on every row");
+            // four likely mistakes, run on the same rows: the table must catch each
+            var mistakes = new (string name, Func<(int c, float heading, Vector3 head, float headYaw, bool found, float yawError, CT_HintKind? got), Vector2> spotOf)[]
+            {
+                ("world axes", x => CT_FrameHints.SpotFromHead(x.head, 0f, spot, m)),
+                ($"Vincent's left and right (his heading, {vincentYaw:F1} degrees)", x => CT_FrameHints.SpotFromHead(x.head, vincentYaw, spot, m)),
+                ("turned-the-wrong-way (+yaw)", x => CT_FrameHints.SpotFromHead(x.head, -x.headYaw, spot, m)),
+                ("vector reversed (head minus spot)", x => CT_FrameHints.SpotFromHead(spot, x.headYaw, x.head, m)),
+            };
+            foreach (var (name, spotOf) in mistakes)
+            {
+                var caught = rows.Where(x => Pure(spotOf(x), x) != HintCases[x.c].expected).ToList();
+                var byHeading = HintHeadings.Select(h => $"{h}: {caught.Count(x => x.heading == h)}");
+                Check(caught.Count > 0, at + $"the table catches the {name} mistake: {caught.Count} of {rows.Count} rows wrong (by heading {string.Join(", ", byHeading)})");
+                foreach (float h in HintHeadings)
+                    log.Add($"INFO {at}{name}, facing {h}: passes {string.Join(" | ", rows.Where(x => x.heading == h && !caught.Contains(x)).Select(x => HintCases[x.c].what))}");
+            }
+
+            // ---- the cooldown, under a mash: a release every 0.1 s for 4 s ----
+            var mash = new GameObject("CT_CheckVoice").AddComponent<CT_FrameVoice>();
+            mash.AutoStep = false;
+            var starts = new List<(string text, float at)>();
+            mash.LineStarted += (t, c) => starts.Add((t, c));
+            int mostWaiting = 0; string lastQueued = null; const float dt = 0.02f;
+            for (int i = 0; i < 200; i++)
+            {
+                if (i % 5 == 0) mash.Hint((CT_HintKind)((i / 5) % 4));
+                mash.Step(dt);
+                mostWaiting = Math.Max(mostWaiting, mash.QueuedCount);
+                if (mash.Queued != null) lastQueued = mash.Queued;
+            }
+            int duringMash = starts.Count;
+            for (int i = 0; i < 400; i++) mash.Step(dt);
+            var gaps = new List<float>();
+            for (int j = 1; j < starts.Count; j++) gaps.Add(starts[j].at - (starts[j - 1].at + CT_FrameVoice.ReadingSeconds(starts[j - 1].text)));
+            Check(mostWaiting <= 1, at + $"under the mash at most one line waits: {mostWaiting}");
+            Check(gaps.All(g => g >= mash.cooldownSeconds - dt), at + $"no line starts while one plays, and {mash.cooldownSeconds} s of quiet between lines: gaps {string.Join(", ", gaps.Select(g => g.ToString("F2")))} s");
+            Check(mash.HintsAsked == 40 && duringMash <= 2 && starts.Count == duringMash + 1 && starts.Last().text == lastQueued,
+                at + $"40 releases in 4 s: {duringMash} line(s) during the mash, then only the newest waiting one ({starts.Count} in all)");
+            Check(Enumerable.Range(1, starts.Count - 1).All(j => starts[j].text != starts[j - 1].text), at + "never the same words twice in a row");
+            Check(!mash.Speaking && mash.QueuedCount == 0, at + "then quiet, nothing waiting");
+            UnityEngine.Object.DestroyImmediate(mash.gameObject);
         }
 
         static void OtherScene()

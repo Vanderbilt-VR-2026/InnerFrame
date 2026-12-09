@@ -10,7 +10,8 @@ namespace InnerFrame.CafeTerrace
     /// itself. In every other scene it does nothing. If the scene has no CT_Bootstrap, no layout or no world yet, it
     /// switches itself off quietly.
     /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose, PainterPose, the painting view), stands the
-    /// frame beside Vincent, tells it where the painter stood and starts the steps around it (CT_FrameQuest).
+    /// frame beside Vincent, tells it where the painter stood and starts the steps around it (CT_FrameQuest), his
+    /// hints on each release of the trigger (CT_FrameHints, CT_FrameVoice) and the chime (CT_FrameSounds).
     /// Lengths are PLAYER metres, multiplied by the layout's rigScale here and nowhere else.
     /// </summary>
     public class CT_FrameBootstrap : MonoBehaviour
@@ -28,6 +29,7 @@ namespace InnerFrame.CafeTerrace
         public CT_PerspectiveFrame Window { get; private set; }
         public CT_FrameQuest Quest { get; private set; }
         public CT_FrameSounds Sounds { get; private set; }
+        public CT_FrameVoice Voice { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -102,10 +104,16 @@ namespace InnerFrame.CafeTerrace
             if (Window != null)
             {
                 Quest = gameObject.AddComponent<CT_FrameQuest>();
-                Quest.Bind(Window, cafe.Vincent);
+                Voice = gameObject.AddComponent<CT_FrameVoice>();
+                var quest = Quest; var voice = Voice; var window = Window;
+                Voice.Bind(cafe.Vincent, () => quest.UI);
+                Quest.Bind(Window, cafe.Vincent, Voice);
                 Sounds = CT_FrameSounds.Attach(gameObject);
                 var sounds = Sounds;
                 Window.Chimed += () => sounds.Chime(frame.transform.position);
+                // each release of the trigger: one hint, in the visitor's own left and right (CT_FrameHints)
+                Window.LookEnded += released => { if (released) voice.Hint(CT_FrameHints.For(window)); };
+                frame.Taken += voice.PrewarmHints;
             }
             return Frame = frame;
         }

@@ -12,9 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5dadae0b1232c4c3d9d053a29573bbf8, type: 3}
   m_Name: SN_Layout
   m_EditorClassIdentifier: Assembly-CSharp::InnerFrame.StarryNight.SN_Layout
-  version: 9
-  rigScale: 0.8
-  eyeHeight: 1.28
+  version: 10
+  rigScale: 1
+  eyeHeight: 1.6
   playerStart: {x: 2.4, y: 0, z: -4}
   playerSeat: {x: 0.45, y: 0, z: -0.9}
   playerSeatRadius: 0.6
@@ -35,6 +35,13 @@ MonoBehaviour:
   page: {x: 0.24, y: 0.355, z: -0.2}
   sketchbookSize: {x: 0.3, y: 0.02, z: 0.22}
   pageSize: {x: 0.21, y: 0.297}
+  pageReach: 0.45
+  pageBelowGaze: 20
+  pageRightOfGaze: 36
+  pageGazeClamp: {x: -45, y: 30}
+  pageInHand: {x: 0, y: -0.11, z: 0.06}
+  pageInHandTilt: -45
+  pageTouchReach: 0.08
   cypressBase: {x: -1.9, y: 0, z: 2.4}
   cypressHeight: 7
   cypressWidth: 1.6

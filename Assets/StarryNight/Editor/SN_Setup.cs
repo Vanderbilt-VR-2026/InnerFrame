@@ -147,6 +147,8 @@ namespace InnerFrame.StarryNight.EditorTools
                 LogNewFields(layout);
                 CopyDefaults(layout, new string[0], 9, "2026-11-17: the exit (his question, the card, his walk onto the trail)");
             }
+            if (layout.version < 10)
+                CopyDefaults(layout, new[] { "rigScale", "eyeHeight" }, 10, "2026-12-07: the player at their real height, rig scale 1 (#233)");
             return layout;
         }
 

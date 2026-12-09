@@ -22,7 +22,7 @@ sound. **Not tried on a headset yet.**
 ## Open it
 
 - Scene: `Assets/CafeTerrace/Scenes/CafeTerrace.unity`. As in The Starry Night, it holds only the player rig (the Starter
-  Assets `XR Origin (XR Rig)`, scaled 0.8 with 2 m rays) and one `CT_Bootstrap`, which spawns everything else from
+  Assets `XR Origin (XR Rig)`, at scale 1 with 2 m rays) and one `CT_Bootstrap`, which spawns everything else from
   `Assets/CafeTerrace/Prefabs` at runtime.
 - **Tools > InnerFrame > Cafe Terrace > Build** remakes the layout asset, import settings, materials, star meshes, prefabs
   and the scene. Running it twice changes nothing.
@@ -70,9 +70,11 @@ tuned to this scene's target image; more stars than hers, as in the painting.
 
 ## Scale
 
-The rig is 0.8, as in every scene. The set is modelled in real metres and scaled 0.9 at runtime
-(`CT_Layout.worldScale`), so it feels 1.125× real size: chosen on a Quest 3 on 2026-11-11 (at 0.8, which is 1:1 and
-what the Bedroom uses today, it felt a little small). Both numbers come from the layout. The standing Vincent uses their ratio, 0.9 / 0.8.
+The rig is 1, as in every scene: the player is their real height (#233; it was 0.8 before). The set is modelled in
+real metres and scaled 1.125 at runtime (`CT_Layout.worldScale`), so it feels 1.125× real size: chosen on a Quest 3 on
+2026-11-11 as rig 0.8 with set 0.9 (at 0.8 / 0.8, 1:1, it felt a little small), the same ratio. Both numbers come from
+the layout. Vincent is 1.70 m (scale 1), as in every scene, so a visitor meets him at their own height; before #233 he
+used the set's ratio and felt about 2.4 m tall.
 
 ## Hooks for the rest of the journey
 
@@ -138,5 +140,5 @@ and the carriage are not in yet. Draw calls in a frame and frame rate on a heads
 ## Headset tests wanted
 
 1. Does it hold 72 fps standing by the terrace and looking down the street?
-2. Do the terrace, the tables and the doors feel real-sized (rig 0.8, set 0.9)?
+2. Do the terrace, the tables and the doors feel real-sized (rig 1, set 1.125)? Is Vincent an adult of about your height?
 3. Can you walk and teleport onto the terrace and along the street to its end without getting stuck?

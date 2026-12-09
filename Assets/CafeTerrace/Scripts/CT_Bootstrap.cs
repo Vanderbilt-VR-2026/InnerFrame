@@ -62,7 +62,7 @@ namespace InnerFrame.CafeTerrace
             var pose = VincentPose;
             var actor = Instantiate(prefab, pose.position, pose.rotation, transform);
             actor.name = "CT_Vincent";
-            actor.transform.localScale = Vector3.one * (layout.worldScale / layout.rigScale);
+            actor.transform.localScale = Vector3.one;   // 1.70 m, as in every scene: the visitor meets him at their own height (#233)
 
             // Leave room beside his brush arm when he turns or leans toward a visitor.
             var easel = actor.transform.Find("VG_Easel");

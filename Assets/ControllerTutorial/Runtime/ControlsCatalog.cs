@@ -19,7 +19,7 @@ namespace InnerFrame.Tutorial
         public static readonly Page[] Guide =
         {
             new Page("Move", "Move with the left stick"),
-            new Page("Smooth Turn", "Push the right stick left or right to turn smoothly"),
+            new Page("Snap Turn", "Flick the right stick left or right to turn a step; pull it back to turn around"),
             new Page("Teleport", "Where available, push the right stick forward, aim at a valid floor target and release"),
             new Page("Select", "Pull the trigger to select; hold Grip anywhere on a dialogue box to move it"),
             new Page("Enter a painting", "In the Gallery, point at a painting and pull the trigger; choose Enter or Back"),

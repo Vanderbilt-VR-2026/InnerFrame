@@ -35,14 +35,14 @@ namespace InnerFrame.StarryNight
         /// <summary>2: the art pass's values; 3: the dialogue box moved to VG_DialogueUI (uiBelowGaze went to its
         /// settings); 4: the look pass; 5: step 3, Vincent v2 on the rock; 6: the rock's keep-off rim; 7: the lantern's home,
         /// the blanket; 8: the two cards gone; 9: the exit (Vincent asks, the card, the walk onto the trail). An asset below it is brought up to it once by SN_Setup.</summary>
-        public const int CurrentVersion = 9;
+        public const int CurrentVersion = 10;
 
         [Tooltip("0: the blockout's values. SN_Setup brings an older asset up to CurrentVersion once, step by step.")]
         public int version;
 
         [Header("Player")]
-        public float rigScale = 0.8f;                 // XRRigSettings.RigScale, as in the Gallery and the Bedroom
-        public float eyeHeight = 1.28f;               // a standing eye at the 0.8 rig; stars are placed from here
+        public float rigScale = 1f;                   // XRRigSettings.RigScale, as in the Gallery and the Bedroom (0.8 until #233)
+        public float eyeHeight = 1.6f;                // a standing adult's eye at the scale 1 rig; stars are placed from here
         public Vector3 playerStart = new Vector3(2.4f, 0f, -4.0f);   // y: above the ground
         public Vector3 playerSeat = new Vector3(0.45f, 0f, -0.9f);   // Vincent's seat 42 degrees to the left, 1.2 m (concept G2)
         public float playerSeatRadius = 0.6f;

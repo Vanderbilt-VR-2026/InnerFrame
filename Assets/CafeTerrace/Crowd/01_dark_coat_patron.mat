@@ -53,7 +53,7 @@ Material:
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _Color: {r: 0.92, g: 0.88, b: 0.82, a: 1}
-    - _Lamp: {r: -3.7882502, g: 2.1580281, b: 4.41, a: 3.6}
+    - _Lamp: {r: -4.735313, g: 2.697535, b: 5.5125003, a: 4.5}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
 --- !u!114 &8372667057013100979

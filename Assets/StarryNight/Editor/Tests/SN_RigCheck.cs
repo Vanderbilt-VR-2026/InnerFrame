@@ -120,9 +120,14 @@ namespace InnerFrame.StarryNight.EditorTools
         void P(string name, float dur, Action enter, Action<float> tick = null, Action exit = null) =>
             phases.Add(new Phase { name = name, dur = dur, enter = enter, tick = tick, exit = exit });
 
+        // The walking phases' durations were written for the rig's old 2.5 m/s; stretch them by the speed the rig has now,
+        // so each covers the distance it was designed for (2 m downhill, into the lantern, onto the rim, start to seat).
+        const float DesignMoveSpeed = 2.5f;
+
         void Measure(string key, float dur, Vector2 stick, Action<float> tick = null)
         {
-            P(key, dur, () => { moveIn = stick; BeginMeasure(); }, tick, () => { moveIn = Vector2.zero; EndMeasure(key); });
+            if (stick != Vector2.zero && move.moveSpeed > 0f) dur *= DesignMoveSpeed / move.moveSpeed;
+            P(key, dur,() => { moveIn = stick; BeginMeasure(); }, tick, () => { moveIn = Vector2.zero; EndMeasure(key); });
         }
 
         void BeginMeasure()

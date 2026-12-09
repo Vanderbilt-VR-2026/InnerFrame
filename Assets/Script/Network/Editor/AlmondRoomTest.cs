@@ -28,7 +28,7 @@ public static class AlmondRoomTest
     static int step;
     static double stepStarted, started;
     static bool lead, leaveCase, left;
-    static double leftAt;
+    static double leftAt, blossomsSeenAt;
     static int paintedWas;
     // the follower's observations
     static AS_State lastState;
@@ -172,8 +172,11 @@ public static class AlmondRoomTest
         {
             blossomsBeforeDone = true;
             blossomsAtPaint = game.blossoms.Opened;
+            blossomsSeenAt = EditorApplication.timeSinceStartup;
             Log($"blossoms opened by the other player's brush: {blossomsAtPaint}");
         }
+        // they open within about 0.1 s of each other: the count to compare with (CheckLeft) is the one a second later
+        if (blossomsBeforeDone && EditorApplication.timeSinceStartup - blossomsSeenAt < 1) blossomsAtPaint = game.blossoms.Opened;
         if (followed && !game.BrushFollowing && game.brush.enabled && Vector3.Distance(game.brush.transform.position, home) < 0.01f && !returned)
         {
             returned = true;

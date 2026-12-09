@@ -167,10 +167,12 @@ Both log `[AlmondRoom]` lines and exit 0 on PASS.
 - [V] `bash scripts/ci-local.sh`: PASS on this branch (14 Nov 2026).
 - [V] Every GUID the Almond Studio scene, prefab, materials and controller use resolves to a committed `.meta` or
   to Unity/URP (checked 14 Nov on `340447a`); the tree is no longer a missing prefab.
-- [V] Two players, two Editors on one Mac (1 Dec 2026, Sonya's, from a fresh clone of `main`): `AlmondRoomTest` passed
-  both roles. The watching copy went Arrive > ReadLetter > Invite > TakeBrush > Paint > Done, its brush followed the
-  other's (2.1 m off the sill) and couldn't be taken, the same 30 of 306 blossoms opened on it, and its brush went back
-  to the sill. Not tried: a late joiner, two players taking the brush at once, two headsets.
+- [V] Two players, two Editors on one Mac (9 Dec 2026, branch `sonya/almond-sync`): `AlmondRoomTest` passed both roles,
+  in both cases. Playing through: the watching copy went Arrive > ReadLetter > Invite > TakeBrush > Paint > Done, its
+  brush followed the other's and couldn't be taken, the buds opened on it, and its brush went back to the sill. Leaving
+  early: the painter left for the Gallery with 30 of 306 blossoms open; the watcher stayed at Paint with the same 30,
+  the brush on the sill and free. Not tried: a late joiner, two players taking the brush at once, taking the brush up
+  with the trigger after its holder left, the ending film with two players, two headsets.
 - [I] Not yet opened from a clean worktree.
 - [I] Never built for or tested on a Quest. The controller fixes of 15 Nov (trigger on the letter, window and brush;
   solid casement colliders) were written without a compiler or a headset.

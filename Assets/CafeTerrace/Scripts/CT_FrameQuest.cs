@@ -47,7 +47,7 @@ namespace InnerFrame.CafeTerrace
             {
                 case CT_FrameStep.TakeTheFrame: return "Grip the frame beside Vincent";                  // PLACEHOLDER
                 case CT_FrameStep.FindThePainting: return "Hold the trigger to look; press {A} to plant";  // PLACEHOLDER
-                default: return "Look through the frame where it stands";                              // PLACEHOLDER
+                default: return "Look through the frame from where you planted it";                    // PLACEHOLDER
             }
         }
 

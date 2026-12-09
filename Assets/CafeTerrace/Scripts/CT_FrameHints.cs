@@ -3,8 +3,8 @@ using UnityEngine;
 namespace InnerFrame.CafeTerrace
 {
     /// <summary>What Vincent tells the visitor when they let go of the trigger. Left, Right, Forward and Back are
-    /// where to MOVE, in the visitor's own frame.</summary>
-    public enum CT_HintKind { Left, Right, Forward, Back, Turn, Almost, Found }
+    /// where to MOVE, in the visitor's own frame; TurnLeft and TurnRight which way to TURN (with the frame).</summary>
+    public enum CT_HintKind { Left, Right, Forward, Back, TurnLeft, TurnRight, Almost, Found }
 
     /// <summary>
     /// The hint that answers each release of the trigger: which way the visitor should go to stand where the painter
@@ -18,10 +18,15 @@ namespace InnerFrame.CafeTerrace
     ///
     /// Which kind, in this order:
     ///   Found   the frame says Found (on the spot, facing his way)
-    ///   Turn    within foundRadius, but the frame turned more than foundYawDegrees off his heading
+    ///   TurnLeft / TurnRight
+    ///           within foundRadius, but the frame turned more than foundYawDegrees off his heading. Which way is the
+    ///           sign of CT_PerspectiveFrame.TurnBy: the turn that would bring the frame round to his heading, positive
+    ///           clockwise seen from above, which is to the visitor's RIGHT whichever way they face (a turn has no
+    ///           world axes to get wrong: only its sign). A frame turned right of his heading: "turn to your left".
     ///   Almost  within twice foundRadius
     ///   else    the larger of the two components: Left / Right across, Forward / Back along the face.
-    /// Turn comes before Almost, though both are "near": otherwise Turn could never be said.
+    /// Turning comes before Almost, though both are "near": otherwise it could never be said.
+    /// The turn is the FRAME's, not the face's: the frame's heading is what Found asks for.
     /// Every distance is in player metres.
     /// </summary>
     public static class CT_FrameHints
@@ -36,7 +41,8 @@ namespace InnerFrame.CafeTerrace
             new[] { "A little to your right.", "To your right, a step or two." },                        // Right     PLACEHOLDER
             new[] { "Come forward a few steps.", "Closer. Walk on, straight ahead." },                   // Forward   PLACEHOLDER
             new[] { "Back up a step.", "Too close. Step back a little." },                               // Back      PLACEHOLDER
-            new[] { "You stand where I stood. Now turn the frame.", "Here, yes. Turn it the way I look." }, // Turn   PLACEHOLDER
+            new[] { "Turn a little to your left.", "You stand where I stood. Now turn it to your left." },  // TurnLeft  PLACEHOLDER
+            new[] { "Turn a little to your right.", "Here, yes. Now turn it to your right." },              // TurnRight PLACEHOLDER
             new[] { "Almost.", "Nearly. One small step." },                                              // Almost    PLACEHOLDER
             new[] { "That's it.", "Yes, there. That is my square." },                                    // Found     PLACEHOLDER
         };
@@ -67,12 +73,13 @@ namespace InnerFrame.CafeTerrace
         }
 
         /// <summary>The kind of hint for the spot seen from the head (SpotFromHead), with the frame's own verdict
-        /// (`found`) and how far it is turned from the painter's heading (degrees).</summary>
-        public static CT_HintKind Classify(Vector2 spot, bool found, float yawError, float foundRadius, float foundYawDegrees)
+        /// (`found`) and the turn, in degrees, that would bring the frame round to the painter's heading (positive: to
+        /// the visitor's right, CT_PerspectiveFrame.TurnBy).</summary>
+        public static CT_HintKind Classify(Vector2 spot, bool found, float turnBy, float foundRadius, float foundYawDegrees)
         {
             if (found) return CT_HintKind.Found;
             float d = spot.magnitude;
-            if (d <= foundRadius) return yawError > foundYawDegrees ? CT_HintKind.Turn : CT_HintKind.Almost;
+            if (d <= foundRadius && Mathf.Abs(turnBy) > foundYawDegrees) return turnBy > 0f ? CT_HintKind.TurnRight : CT_HintKind.TurnLeft;
             if (d <= AlmostFactor * foundRadius) return CT_HintKind.Almost;
             if (Mathf.Abs(spot.x) >= Mathf.Abs(spot.y)) return spot.x >= 0f ? CT_HintKind.Right : CT_HintKind.Left;
             return spot.y >= 0f ? CT_HintKind.Forward : CT_HintKind.Back;
@@ -87,7 +94,7 @@ namespace InnerFrame.CafeTerrace
             var head = frame.CurrentHead;
             if (head == null || !frame.Bound) return CT_HintKind.Almost;   // nothing to measure from: say nothing wrong
             spot = SpotFromHead(head.position, HeadYaw(head), frame.Target.position, frame.MetresToWorld);
-            return Classify(spot, frame.WithinTolerance, frame.YawError, frame.foundRadius, frame.foundYawDegrees);
+            return Classify(spot, frame.WithinTolerance, frame.TurnBy, frame.foundRadius, frame.foundYawDegrees);
         }
     }
 }

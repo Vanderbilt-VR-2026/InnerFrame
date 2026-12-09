@@ -129,7 +129,7 @@ namespace InnerFrame.CafeTerrace
         {
             // the likeliest first: near the spot, then the four ways, then turning
             var order = new[] { CT_HintKind.Almost, CT_HintKind.Found, CT_HintKind.Left, CT_HintKind.Right,
-                CT_HintKind.Forward, CT_HintKind.Back, CT_HintKind.Turn };
+                CT_HintKind.Forward, CT_HintKind.Back, CT_HintKind.TurnLeft, CT_HintKind.TurnRight };
             foreach (var kind in order)
                 foreach (string text in CT_FrameHints.Lines[(int)kind])
                 {

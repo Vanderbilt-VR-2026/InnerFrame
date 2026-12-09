@@ -73,7 +73,7 @@ namespace InnerFrame.CafeTerrace
     }
 
     /// <summary>The perspective frame ("The Little Window"): its prefab, its sizes, its numbers, and how it behaves in
-    /// the scene at the layout's scale and at the scale the layout is about to move to. Edit mode only.</summary>
+    /// the scene at the layout's own scale and at the one it had before #237 (rigScale 0.8). Edit mode only.</summary>
     public static class CT_FrameCheck
     {
         /// <summary>The only branch on which "no shared file modified" is asked: the one that must not touch them.</summary>
@@ -105,8 +105,10 @@ namespace InnerFrame.CafeTerrace
             ( 0.4f, -3.3f, float.NaN, -50f, CT_HintKind.Back,    "behind, looking up"),
             ( 1.33f, 1.1f, float.NaN,  20f, CT_HintKind.Almost,  "within twice foundRadius"),
             (-0.44f,-1.67f, float.NaN, 20f, CT_HintKind.Almost,  "within twice foundRadius, behind"),
-            ( 0.44f, 0.22f,  3.3f,     20f, CT_HintKind.Turn,    "on the spot, frame turned right"),
-            (-0.33f, 0.44f, -2.5f,     20f, CT_HintKind.Turn,    "on the spot, frame turned left"),
+            ( 0.44f, 0.22f,  3.3f,     20f, CT_HintKind.TurnLeft,  "on the spot, frame turned right of his heading"),
+            (-0.33f, 0.44f, -2.5f,     20f, CT_HintKind.TurnRight, "on the spot, frame turned left of his heading"),
+            ( 0.1f, -0.3f,   8f,       20f, CT_HintKind.TurnLeft,  "on the spot, frame turned far right"),
+            ( 0.3f,  0.1f,  -9f,       20f, CT_HintKind.TurnRight, "on the spot, frame turned far left"),
             ( 0.22f, 0.11f,  0f,       20f, CT_HintKind.Found,   "on the spot, facing his way"),
             ( 0f,    0f,     0.4f,     20f, CT_HintKind.Found,   "exactly on it, a little off his heading"),
         };
@@ -135,8 +137,8 @@ namespace InnerFrame.CafeTerrace
                 Numbers();
                 InputBindings();
                 SharedFiles();
-                InScene(null, null);          // the layout as it is
-                InScene(1f, 1.125f);          // the scale the layout is moving to: nothing may be baked
+                InScene(null, null);          // the layout as it is (rigScale 1 / worldScale 1.125 since #237)
+                InScene(0.8f, 0.9f);          // the scale it had before #237: nothing may be baked
                 OtherScene();
             }
             finally
@@ -351,8 +353,8 @@ namespace InnerFrame.CafeTerrace
             Release();
 
             // ---- the hint table: the visitor's own left and right, at four headings ----
-            float r = w.foundRadius, yawUnit = w.foundYawDegrees, vincentYaw = cafe.VincentPose.rotation.eulerAngles.y;
-            var rows = new List<(int c, float heading, Vector3 head, float headYaw, bool found, float yawError, CT_HintKind? got)>();
+            float r = w.foundRadius, yawUnit = w.foundYawDegrees, vincentYaw = cafe.VincentPose.rotation.eulerAngles.y, hisYaw = heading.eulerAngles.y;
+            var rows = new List<(int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got)>();
             foreach (float yaw in HintHeadings)
             {
                 var wrongHere = new List<string>();
@@ -370,30 +372,86 @@ namespace InnerFrame.CafeTerrace
                     int asked = voice.HintsAsked;
                     Release();
                     CT_HintKind? got = voice.HintsAsked == asked + 1 ? voice.LastHintKind : null;
-                    rows.Add((c, yaw, head.position, CT_FrameHints.HeadYaw(head), w.WithinTolerance, w.YawError, got));
+                    rows.Add((c, yaw, head.position, CT_FrameHints.HeadYaw(head), w.WithinTolerance, w.TurnBy, got));
                     if (got != hc.expected) wrongHere.Add($"{hc.what}: {(got.HasValue ? got.Value.ToString() : "no hint")}, expected {hc.expected}");
                 }
                 Check(wrongHere.Count == 0, at + $"hints facing {yaw} degrees: {HintCases.Length - wrongHere.Count} of {HintCases.Length} right{(wrongHere.Count > 0 ? ": " + string.Join("; ", wrongHere) : "")}");
             }
-            CT_HintKind Pure(Vector2 v, (int c, float heading, Vector3 head, float headYaw, bool found, float yawError, CT_HintKind? got) row) =>
-                CT_FrameHints.Classify(v, row.found, row.yawError, r, yawUnit);
+            CT_HintKind Pure(Vector2 v, (int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got) row) =>
+                CT_FrameHints.Classify(v, row.found, row.turnBy, r, yawUnit);
+            Vector2 Right((int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got) row) => CT_FrameHints.SpotFromHead(row.head, row.headYaw, spot, m);
+            bool IsTurn(CT_HintKind k) => k == CT_HintKind.TurnLeft || k == CT_HintKind.TurnRight;
             Check(rows.All(x => x.got == Pure(CT_FrameHints.SpotFromHead(x.head, x.headYaw, spot, m), x)), at + "the frame's hints match CT_FrameHints' own maths on every row");
-            // four likely mistakes, run on the same rows: the table must catch each
-            var mistakes = new (string name, Func<(int c, float heading, Vector3 head, float headYaw, bool found, float yawError, CT_HintKind? got), Vector2> spotOf)[]
+            // six likely mistakes, run on the same rows: the table must catch each. Four in where to go, two in which way to turn
+            var mistakes = new (string name, Func<(int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got), CT_HintKind> kindOf)[]
             {
-                ("world axes", x => CT_FrameHints.SpotFromHead(x.head, 0f, spot, m)),
-                ($"Vincent's left and right (his heading, {vincentYaw:F1} degrees)", x => CT_FrameHints.SpotFromHead(x.head, vincentYaw, spot, m)),
-                ("turned-the-wrong-way (+yaw)", x => CT_FrameHints.SpotFromHead(x.head, -x.headYaw, spot, m)),
-                ("vector reversed (head minus spot)", x => CT_FrameHints.SpotFromHead(spot, x.headYaw, x.head, m)),
+                ("world axes", x => Pure(CT_FrameHints.SpotFromHead(x.head, 0f, spot, m), x)),
+                ($"Vincent's left and right (his heading, {vincentYaw:F1} degrees)", x => Pure(CT_FrameHints.SpotFromHead(x.head, vincentYaw, spot, m), x)),
+                ("turned-the-wrong-way (+yaw)", x => Pure(CT_FrameHints.SpotFromHead(x.head, -x.headYaw, spot, m), x)),
+                ("vector reversed (head minus spot)", x => Pure(CT_FrameHints.SpotFromHead(spot, x.headYaw, x.head, m), x)),
+                ("turn sign reversed", x => CT_FrameHints.Classify(Right(x), x.found, -x.turnBy, r, yawUnit)),
+                ("turn of the face, not the frame", x => CT_FrameHints.Classify(Right(x), x.found, Mathf.DeltaAngle(x.headYaw, hisYaw), r, yawUnit)),
             };
-            foreach (var (name, spotOf) in mistakes)
+            int turnRows = rows.Count(x => IsTurn(HintCases[x.c].expected));
+            Check(turnRows == 4 * HintHeadings.Length, at + $"the table has turn-left and turn-right rows at every heading: {turnRows}");
+            foreach (var (name, kindOf) in mistakes)
             {
-                var caught = rows.Where(x => Pure(spotOf(x), x) != HintCases[x.c].expected).ToList();
+                var caught = rows.Where(x => kindOf(x) != HintCases[x.c].expected).ToList();
+                if (name == "turn sign reversed")
+                    Check(caught.Count(x => IsTurn(HintCases[x.c].expected)) == turnRows, at + $"with the turn's sign reversed, every turn row is wrong at every heading: {caught.Count(x => IsTurn(HintCases[x.c].expected))} of {turnRows}");
                 var byHeading = HintHeadings.Select(h => $"{h}: {caught.Count(x => x.heading == h)}");
                 Check(caught.Count > 0, at + $"the table catches the {name} mistake: {caught.Count} of {rows.Count} rows wrong (by heading {string.Join(", ", byHeading)})");
                 foreach (float h in HintHeadings)
                     log.Add($"INFO {at}{name}, facing {h}: passes {string.Join(" | ", rows.Where(x => x.heading == h && !caught.Contains(x)).Select(x => HintCases[x.c].what))}");
             }
+
+
+            // ---- planted: from the found place the picture shows by itself, no trigger; one chime, at a right plant ----
+            void Stand(Vector3 headOnGround, float faceYaw)
+            {
+                head.SetPositionAndRotation(headOnGround + eyeUp, Quaternion.Euler(20f, faceYaw, 0f));
+                for (int k = 0; k < 60; k++) w.Step(1f / 60f);
+            }
+            string Seen() => $" [{w.State}, viewing {w.ViewingPlanted}, {w.Distance:F2} player m, face {w.HeadYawError:F1} degrees off his heading, alpha {w.OverlayAlpha:F2}, edge {w.EdgeStrength:F2}, chimes +{w.ChimeCount - chimes0}]";
+            if (!carry.Held) carry.Take();
+            head.rotation = Quaternion.Euler(20f, hisYaw, 0f);
+            Hold(spot, 0f);
+            chimes0 = w.ChimeCount; played0 = sounds.ChimesPlayed;
+            Check(w.State == CT_FrameState.Found && !w.Looking && !w.overlay.enabled, at + "held on the found place, not looking: no picture" + Seen());
+            planted = carry.TryPlant();
+            Check(planted && w.PlantedCorrect && w.ChimeCount == chimes0 + 1 && sounds.ChimesPlayed == played0 + 1, at + "planted there with A, no trigger: one chime, at the plant" + Seen());
+            Stand(spot, hisYaw);
+            Check(w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f && !w.Looking && !carry.Held,
+                at + "PLANTED, THE VISITOR IN THE DISC facing his way: the full picture and the gold edge, though nobody holds it or the trigger" + Seen());
+            Stand(away, hisYaw);
+            Check(!w.ViewingPlanted && !w.overlay.enabled && w.OverlayAlpha == 0f && w.EdgeStrength == 0f, at + "PLANTED, THE VISITOR OUTSIDE THE DISC: no picture" + Seen());
+            Stand(spot + heading * Vector3.right * (w.foundRadius - 0.02f) * m, hisYaw);
+            Check(w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f, at + "planted, the visitor just inside foundRadius: the picture" + Seen());
+            Stand(spot + heading * Vector3.right * (w.foundRadius + w.leaveMargin + 0.03f) * m, hisYaw);
+            Check(!w.ViewingPlanted && !w.overlay.enabled, at + "planted, just outside it: gone" + Seen());
+            Stand(spot, hisYaw + w.foundYawDegrees + w.leaveYawMargin + 3f);
+            Check(!w.ViewingPlanted && !w.overlay.enabled, at + "planted, on the spot but the face turned away from his heading: no picture" + Seen());
+            Stand(spot, hisYaw - w.foundYawDegrees + 2f);
+            Check(w.ViewingPlanted && w.overlay.enabled, at + "on the spot, the face a little off his heading but within foundYawDegrees: the picture" + Seen());
+            Stand(away, hisYaw); Stand(spot, hisYaw); Stand(away, hisYaw); Stand(spot, hisYaw);
+            Check(w.ViewingPlanted && w.ChimeCount == chimes0 + 1 && sounds.ChimesPlayed == played0 + 1, at + "coming back to look, again and again: the picture each time, no more chimes" + Seen());
+            Press();
+            Check(!w.Looking && w.ViewingPlanted, at + "the trigger does nothing to the planted frame, and the picture needs none" + Seen());
+            Release();
+            carry.Take(); w.Step(1f / 60f);
+            Check(carry.Held && !w.ViewingPlanted && !w.overlay.enabled, at + "pulled out again, not looking: no picture (in a hand it needs the trigger)" + Seen());
+            Press(); Hold(spot, 0f);
+            Check(w.Looking && w.OverlayAlpha == 1f && w.ChimeCount == chimes0 + 2, at + "looking from the found place again: that arrival's chime" + Seen());
+            planted = carry.TryPlant();
+            Check(planted && w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f, at + "planted while looking from there: the picture stays, no blink off and back" + Seen());
+            Check(w.ChimeCount == chimes0 + 3, at + "and the plant has its own chime" + Seen());
+            Release();
+            carry.Take();
+            Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
+            planted = carry.TryPlant();
+            Stand(spot, hisYaw);
+            Check(planted && !w.PlantedCorrect && w.ViewingPlanted && w.overlay.enabled && w.ChimeCount == chimes0 + 3,
+                at + "planted a metre too far, then looking from the spot: the picture shows (it asks where the visitor stands), no chime (the plant was wrong)" + Seen());
 
             // ---- the cooldown, under a mash: a release every 0.1 s for 4 s ----
             var mash = new GameObject("CT_CheckVoice").AddComponent<CT_FrameVoice>();

@@ -249,13 +249,36 @@ namespace InnerFrame.AlmondStudio
         public string linePaint = "Slowly. Let each one open.";
         public string lineDone = "Now I know what to paint for his room.";
         public string hintOpen = "Open the window";
-        public string hintBrush = "Take a brush";
         public string hintFollow = "Hold the trigger and follow the branch";
         public string hintSweep = "Hold the trigger and brush over the branches";
         public string hintOthers = "Wake the other branches";
 
+        [Header("Vincent tells you what to do (2026-12-08): spoken at each step, and again if nothing happens")]
+        [Tooltip("When you arrive he holds the letter out.")] public string hintPickLetter = "Point at the glowing letter and pull the trigger";
+        [Tooltip("The brush to take is the one by the window (it glows); the two on the table are only there to look at.")]
+        public string hintPickBrush = "Point at the glowing brush and pull the trigger";
+        [Tooltip("Said as the window opens, and again if you don't take it or let go of it.")]
+        public string lineTakeBrush = "Now take my brush, the one glowing by the window. Point at it and pull the trigger.";
+        [Tooltip("Said once the brush is in your hand (linePaint is for the generated tree).")]
+        public string lineSweep = "Now hold the trigger, and sweep the brush over the branches. Go slowly, and let each blossom open.";
+        [Tooltip("Said once, halfway to blossomFinish.")]
+        public string lineHalfway = "Look, the tree is waking up! Now brush over the branches that are still bare.";
+        [Tooltip("Said if the letter isn't taken.")] public string helpLetter = "The letter is here in my hand. Point at it and pull the trigger.";
+        [Tooltip("Said if the window isn't opened.")] public string helpWindow = "Point at the window and pull the trigger to open it.";
+        [Tooltip("Said if no more buds open.")] public string helpSweep = "Hold the trigger down, and point the brush at the bare branches outside.";
+        [Tooltip("He says it again after this many quiet seconds in which nothing happened...")] public float helpSeconds = 12f;
+        [Tooltip("...at most this many times a step (0 = never).")] public int helpTimes = 3;
+
+        [Header("What to take now (Theo's letter, then the brush by the window): a gold outline and an arrow over it")]
+        public Color cueColour = new Color(0.914f, 0.757f, 0.29f);
+        [Tooltip("At the top of each pulse, and while a hand points at it.")] public Color cueBright = new Color(1f, 0.93f, 0.6f);
+        [Tooltip("The outline's width, metres: it pulses between these.")] public Vector2 cueWidth = new Vector2(0.004f, 0.008f);
+        [Tooltip("Pulses a second.")] public float cuePulse = 0.8f;
+        [Tooltip("The arrow's height, metres (0 = no arrow).")] public float cueArrow = 0.12f;
+        [Tooltip("When it is further than this from where you look (degrees), the arrow floats in front of you and points the way. " +
+                 "You arrive facing the window, with Vincent and the letter about 50 degrees to the right.")] public float cueTurnDegrees = 35f;
+
         [Header("The story: the letter, his joy, the invitation, the painting (2026-11-12)")]
-        [Tooltip("When you arrive he holds the letter out.")] public string hintLetter = "Take the letter";
         public string hintRead = "Pull the trigger to put the letter down";
         [Tooltip("After you've read it. Keep each sentence more than a couple of words: the headset voice (Piper) speaks one " +
                  "sentence at a time and mumbles very short ones (\"After me.\", 17 Nov).")]

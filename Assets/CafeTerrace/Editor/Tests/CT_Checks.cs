@@ -559,9 +559,14 @@ namespace InnerFrame.CafeTerrace
                 Tick(1f);
                 Check(quest.Hint == CT_FrameHint.None && !ui.HintVisible && quest.HintLine == null, at + $"{what}: no hint (visible {ui.HintVisible})");
             }
+            Check(new[] { false, true }.All(held => new[] { false, true }.All(look => new[] { false, true }.All(seen => CT_FrameQuest.HintFor(held, true, false, look, seen) == CT_FrameHint.PlantedWrong)))
+                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
+                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleNotHere}\" / \"{CT_FrameQuest.LineTryAgain}\"");
             carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
             Check(carry.TryPlant() && !w.PlantedCorrect, at + "planted a metre too far, for the hint");
-            ExpectNoHint("NOT IN A HAND, PLANTED WRONG");
+            ExpectHint(CT_FrameHint.PlantedWrong, "E. NOT IN A HAND, PLANTED WRONG: not left blank");
+            Stand(spot, hisYaw);
+            ExpectHint(CT_FrameHint.PlantedWrong, "E. planted wrong, the visitor stepped back onto the spot: still E");
             carry.Take(); Hold(away, 0f);
             ExpectHint(CT_FrameHint.ReadyToLook, "A. in a hand, not looked through since it was taken");
             string titleA = ui.HintTitle;
@@ -583,11 +588,72 @@ namespace InnerFrame.CafeTerrace
             Stand(away, hisYaw); Tick(0.5f);
             ExpectHint(CT_FrameHint.PlantedRight, "D. planted right, the visitor away from the spot: still D");
             float lineToTitle = ui.settings.lineCap / ui.settings.titleCap;
-            Check(Active(titleText) && before.fontSize < titleText.fontSize, at + $"the line is smaller than the title: font size {before.fontSize} under {titleText.fontSize} " +
-                $"(the settings' caps {ui.settings.lineCap:F3} / {ui.settings.titleCap:F3} degrees, the line {lineToTitle:P0} of the title)");
+            // as drawn: the font sizes the plate's own texts were given, within the one point of rounding to a whole size
+            Check(Active(titleText) && Mathf.Abs(lineToTitle - CT_FrameSetup.LineToTitle) < 0.001f && Mathf.Abs(before.fontSize - titleText.fontSize * CT_FrameSetup.LineToTitle) <= 1f,
+                at + $"the line is {CT_FrameSetup.LineToTitle:P0} of the title, as drawn: font size {before.fontSize} under {titleText.fontSize} ({before.fontSize / (float)titleText.fontSize:P1}); " +
+                $"the settings' caps {ui.settings.lineCap:F4} / {ui.settings.titleCap:F4} degrees ({lineToTitle:P1})");
             carry.Take(); Hold(away, 0f);
             ExpectHint(CT_FrameHint.ReadyToLook, "pulled out again: A");
             Release();
+
+            // ---- Vincent's own hint ("Hold (B) to ask Vincent"): away while the frame is in a hand or looked through planted
+            // right, back within a second when neither. His caption's UI is a stand-in from the same prefab, stepped as his
+            // caption steps it: SetHint every frame, then Step; this scene's quest after it, as LateUpdate comes after Update ----
+            var shared = Resources.Load<VanGoghCaption>("VG_Caption");
+            var his = shared != null && shared.dialogue != null ? UnityEngine.Object.Instantiate(shared.dialogue) : null;
+            Check(his != null, at + "a stand-in for Vincent's caption UI (Resources/VG_Caption's dialogue)");
+            if (his == null) return;
+            his.name = "CT_CheckVincentPanel"; his.autoStep = false; his.RespectSubtitlePreference = true;   // as his caption sets it
+            string hisLine = "Hold {B} to ask Vincent";
+            quest.VincentPanel = his;
+            void Both(float seconds)
+            {
+                for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(seconds * 60f)); k < n; k++)
+                { w.Step(1f / 60f); his.SetHint("", hisLine); his.Step(1f / 60f); quest.Step(1f / 60f); }
+            }
+            carry.LetGo(); Both(1f);
+            var hisGroup = his.LayoutRoot.GetComponentInChildren<VG_Hint>(true).GetComponentInParent<CanvasGroup>(true);
+            float Back()   // seconds until his hint is fully back (alpha 1), at most two
+            {
+                for (int k = 1; k <= 120; k++) { Both(1f / 60f); if (his.HintVisible && hisGroup.alpha >= 0.99f) return k / 60f; }
+                return float.PositiveInfinity;
+            }
+            Check(!carry.Held && !carry.Planted && his.HintVisible && !quest.VincentHintPutAway, at + "VINCENT'S HINT, the frame not in a hand: his hint shows");
+            carry.Take(); Hold(away, 0f); Both(1f / 60f);
+            Check(!his.HintVisible && his.HintDismissed && quest.VincentHintPutAway && ui.HintVisible && quest.Hint == CT_FrameHint.ReadyToLook,
+                at + "taken (A): his hint is put away; ours shows");
+            Press(); Both(0.5f);
+            Check(!his.HintVisible && ui.HintVisible && quest.Hint == CT_FrameHint.Looking, at + "the trigger held (B): his hint still away; ours shows");
+            Release(); Both(0.5f);
+            Check(!his.HintVisible && ui.HintVisible && quest.Hint == CT_FrameHint.Looked, at + "the trigger let go (C): still away; ours shows");
+            his.Say("Vincent", "Look again, from where I stand.", null); Both(0.5f);
+            Check(his.SpokenWordsVisible && !his.WordsDismissed && !his.HintVisible,
+                at + "he speaks while his hint is away (his answer to a release): his words show, only the hint is put away, not the subtitles");
+            his.Clear(); Both(0.5f);
+            hisLine = "Listening…"; Both(0.5f);
+            Check(!his.HintVisible, at + "his line changes while it is away (\"Listening…\", B held to ask him), which shows a hint again by itself: put away again");
+            hisLine = "Hold {B} to ask Vincent"; Both(0.1f);
+            carry.LetGo();
+            float back = Back();
+            Check(back <= 1f && !quest.VincentHintPutAway, at + $"let go: his hint is back within a second ({back:F2} s to full)");
+            carry.Take(); Press(); Hold(spot, 0f); Release();
+            planted = carry.TryPlant(); Stand(spot, hisYaw); Both(1f);
+            Check(planted && w.PlantedCorrect && w.ViewingPlanted && !his.HintVisible && quest.VincentHintPutAway && quest.Hint == CT_FrameHint.PlantedRight && ui.HintVisible,
+                at + "planted right and looked through from the spot (D): his hint stays away, so it is not snapped over the opening; ours shows");
+            Stand(away, hisYaw);
+            back = Back();
+            Check(!w.ViewingPlanted && back <= 1f, at + $"stepped off the spot, no longer looking through it: his hint is back within a second ({back:F2} s)");
+            carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
+            planted = carry.TryPlant();
+            back = Back();
+            Check(planted && !w.PlantedCorrect && back <= 1f && quest.Hint == CT_FrameHint.PlantedWrong, at + $"planted wrong (E), nothing to look through: his hint is back within a second ({back:F2} s)");
+            his.DismissHint();   // the visitor closes it themselves
+            carry.Take(); Hold(away, 0f); Both(0.2f);
+            carry.LetGo(); Both(1f);
+            Check(his.HintDismissed && !his.HintVisible && !quest.VincentHintPutAway, at + "closed by the visitor before the frame was taken: not given back when it is let go");
+            his.RestoreDismissed(); Both(1f);   // the player menu's "Show hidden panels"
+            Check(his.HintVisible, at + "and \"Show hidden panels\" still gives it back");
+            quest.VincentPanel = null; UnityEngine.Object.DestroyImmediate(his.gameObject);
 
             // ---- the cooldown, under a mash: a release every 0.1 s for 4 s ----
             var mash = new GameObject("CT_CheckVoice").AddComponent<CT_FrameVoice>();

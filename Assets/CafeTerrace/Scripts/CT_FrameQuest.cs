@@ -9,11 +9,12 @@ namespace InnerFrame.CafeTerrace
     /// <summary>What the hint shows, from the frame and the hand. Each is one title (the goal) and one line (the action).</summary>
     public enum CT_FrameHint
     {
-        None,          // the frame is not in a hand and not planted right: no hint at all
+        None,          // the frame is not in a hand and not planted: no hint at all
         ReadyToLook,   // A: in a hand, not looked through since it was taken
         Looking,       // B: the trigger held
         Looked,        // C: in a hand, looked through at least once since it was taken, the trigger not held
         PlantedRight,  // D: planted where the painter stood
+        PlantedWrong,  // E: planted somewhere else (not in a hand): what to do now, once Vincent's one line has gone
     }
 
     /// <summary>
@@ -24,8 +25,8 @@ namespace InnerFrame.CafeTerrace
     ///
     /// THE HINT follows the frame and the hand, not the step (HintFor): one title, the goal, and one smaller line
     /// under it, the action, never more. While the trigger is held it says "Release to hear Vincent": his direction
-    /// comes only when the trigger is let go, and a visitor who is not told so may hold it for good. Taken and not
-    /// planted right, nothing shows. It is the shared dialogue UI's hint (VG_DialogueUI.SetHint, called, not
+    /// comes only when the trigger is let go, and a visitor who is not told so may hold it for good. Not in a hand and
+    /// not planted, nothing shows; planted wrong, "Not quite here". It is the shared dialogue UI's hint (VG_DialogueUI.SetHint, called, not
     /// changed), on this scene's own instance of it, because Vincent's caption rewrites its own hint slot every
     /// frame; with the Cafe's settings (Resources/CT_Dialogue_CafeTerrace, made from VG_Dialogue_StarryNight by
     /// CT_FrameSetup.MakeDialogueSettings).
@@ -37,6 +38,17 @@ namespace InnerFrame.CafeTerrace
     /// Vincent" would change on a plate behind them. Snapped in front of the head instead, it would lie over the
     /// opening (the plate draws over everything), on the very view the visitor is comparing. So the UI's
     /// FollowHead is off ("contextual instructions placed beside an object in the world") and this places it.
+    ///
+    /// VINCENT'S OWN HINT ("Hold (B) to ask Vincent", his caption's, shown within 4 m of him) is put away while the
+    /// frame is in a hand or the visitor looks through it planted right (KeepVincentsHint), and given back when
+    /// neither: it is placed once in front of the head and draws over everything, so it lay over the opening while
+    /// the visitor compared the picture with the square. Only through the shared UI's own calls (DismissHint,
+    /// RestoreDismissed), VanGoghCaption unchanged; his words (subtitles) are not touched. Given back means placed
+    /// again in front of the head (RestoreDismissed snaps his panel there), which is why it waits until the visitor
+    /// has left the planted view: at the plant itself it would land on the opening. His later words come up in that
+    /// same place (a line does not move his panel while his caption has a hint), so after a let-go at the painter's
+    /// spot they lie over the lower part of the opening the next time he speaks there (measured; not worked around:
+    /// that is the shared UI's to change). A hint the visitor closed themselves is not given back by this.
     ///
     /// His lines go through CT_FrameVoice, the one channel he also gives his
     /// hints on, so a story line and a hint never overlap (VincentVoice.Speak for the clip, SpeechToProxy.Say to play it).
@@ -61,6 +73,8 @@ namespace InnerFrame.CafeTerrace
         public const string LineRelease = "Release to hear Vincent";                                 // PLACEHOLDER
         public const string LinePlantOrPutDown = "Press {A} to plant it here · let go to put it down"; // PLACEHOLDER
         public const string LinePullOut = "Grab the frame to pull it out";                           // PLACEHOLDER
+        public const string TitleNotHere = "Not quite here";                                         // PLACEHOLDER
+        public const string LineTryAgain = "Grab the frame and try again";                           // PLACEHOLDER
         // -------------------------------------------------------------------------------------------------------------
 
         /// <summary>Where this scene's hint and fallback captions take their placement and look (a VG_DialogueSettings in Resources).</summary>
@@ -70,7 +84,8 @@ namespace InnerFrame.CafeTerrace
         /// and whether it has been looked through since it was last taken.</summary>
         public static CT_FrameHint HintFor(bool held, bool planted, bool plantedRight, bool looking, bool lookedSinceTaken)
         {
-            if (planted) return plantedRight ? CT_FrameHint.PlantedRight : CT_FrameHint.None;
+            // planted wrong is not left blank: after Vincent's one line for it, a visitor who has stepped back has nothing else to go on
+            if (planted) return plantedRight ? CT_FrameHint.PlantedRight : CT_FrameHint.PlantedWrong;
             if (!held) return CT_FrameHint.None;
             if (looking) return CT_FrameHint.Looking;
             return lookedSinceTaken ? CT_FrameHint.Looked : CT_FrameHint.ReadyToLook;
@@ -85,6 +100,7 @@ namespace InnerFrame.CafeTerrace
                 case CT_FrameHint.Looking: return (TitleFind, LineRelease);
                 case CT_FrameHint.Looked: return (TitleFind, LinePlantOrPutDown);
                 case CT_FrameHint.PlantedRight: return (TitlePlanted, LinePullOut);
+                case CT_FrameHint.PlantedWrong: return (TitleNotHere, LineTryAgain);
                 default: return (null, null);
             }
         }
@@ -126,15 +142,24 @@ namespace InnerFrame.CafeTerrace
         public bool Bound => frame != null;
         /// <summary>This scene's own dialogue UI (for the hint; and Vincent's words when he can't speak).</summary>
         public VG_DialogueUI UI => ui;
+        /// <summary>Vincent's caption's dialogue UI, found under the talker once his caption has built it (the checks
+        /// give a stand-in).</summary>
+        public VG_DialogueUI VincentPanel
+        {
+            get { if (his == null && Clock >= nextFind) { nextFind = Clock + 1f; his = FindHis(); } return his; }   // looked for once a second until found
+            set => his = value;
+        }
+        /// <summary>His hint is put away by this, to be given back when the frame is neither in a hand nor looked through.</summary>
+        public bool VincentHintPutAway { get; private set; }
 
         CT_PerspectiveFrame frame;
         SpeechToProxy talker;
         CT_FrameVoice voice;
-        VG_DialogueUI ui;
+        VG_DialogueUI ui, his;
         RectTransform plate;
         readonly Vector3[] corners = new Vector3[4];
         string pending;
-        float pendingAt;
+        float pendingAt, nextFind;
         Coroutine speaking;
 
         /// <summary>The frame to watch, who speaks and the channel he speaks on (null: straight to him, as before
@@ -150,7 +175,7 @@ namespace InnerFrame.CafeTerrace
             frame.LookStarted += Looked;
             frame.Carry.Taken += NewCarry;
             frame.Carry.PulledUp += NewCarry;
-            Clock = 0f;
+            Clock = 0f; nextFind = 0f;
             LookedSinceTaken = false;
             Enter(CT_FrameStep.TakeTheFrame);
             pendingAt = firstLineDelay;
@@ -173,8 +198,8 @@ namespace InnerFrame.CafeTerrace
 
         void Update() { if (AutoStep) Step(Time.deltaTime); }
 
-        // after the hand and the head have moved this frame
-        void LateUpdate() { if (AutoStep) PlaceHint(); }
+        // after the hand and the head have moved this frame, and after his caption has set his hint for it
+        void LateUpdate() { if (AutoStep) { PlaceHint(); KeepVincentsHint(); } }
 
         public void Step(float dt)
         {
@@ -191,6 +216,7 @@ namespace InnerFrame.CafeTerrace
             }
             ShowHint(false);
             if (ui != null && !ui.autoStep) { ui.Step(dt); PlaceHint(); }   // in edit mode (the checks) nobody else steps it
+            if (!AutoStep) KeepVincentsHint();
             if (pending != null && Clock >= pendingAt && voice != null)
             {
                 voice.Story(pending);   // the channel waits for him to be free, and for the cooldown
@@ -250,6 +276,31 @@ namespace InnerFrame.CafeTerrace
             canvas.position += lowerEdge - (corners[0] + corners[3]) * 0.5f;
         }
 
+        /// <summary>His hint away while the frame is in a hand or looked through planted right; back when neither
+        /// (see the class notes). Every frame, not on a change: his caption shows the hint again by itself whenever its
+        /// line changes ("Listening…" while B is held), and the player menu's "Show hidden panels" brings it back.</summary>
+        void KeepVincentsHint()
+        {
+            var panel = VincentPanel;
+            if (panel == null || frame == null) return;
+            if (frame.Carry.Held || frame.ViewingPlanted)
+            {
+                if (!panel.HintDismissed) { panel.DismissHint(); VincentHintPutAway = true; }   // closed already by the visitor: theirs, left alone
+            }
+            else if (VincentHintPutAway)
+            {
+                VincentHintPutAway = false;
+                if (panel.HintDismissed) panel.RestoreDismissed();
+            }
+        }
+
+        VG_DialogueUI FindHis()
+        {
+            var caption = talker != null ? talker.GetComponentInChildren<VanGoghCaption>(true) : null;
+            var found = caption != null ? caption.GetComponentInChildren<VG_DialogueUI>(true) : null;   // built by the caption on first use
+            return found != ui ? found : null;
+        }
+
         /// <summary>This scene's own copy of the shared dialogue UI, with the Cafe's settings. Also in edit mode, so the
         /// checks read what it shows; there nobody steps it but Step.</summary>
         VG_DialogueUI MakeUI()
@@ -263,7 +314,7 @@ namespace InnerFrame.CafeTerrace
             else Debug.LogWarning($"[CT] No Resources/{DialogueSettingsName}: the frame's hint uses the shared UI's own settings.", this);
             ui.autoStep = Application.isPlaying;
             ui.FollowHead = false;   // placed beside the frame by PlaceHint, not once in front of the head
-            ui.Prewarm(new[] { TitleFind, TitlePlanted, LineHoldToLook, LineRelease, LinePlantOrPutDown, LinePullOut });
+            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineHoldToLook, LineRelease, LinePlantOrPutDown, LinePullOut, LineTryAgain });
             return ui;
         }
 

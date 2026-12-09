@@ -22,7 +22,7 @@ MonoBehaviour:
   wordsCap: 1.4323199
   nameCap: 1.0742643
   titleCap: 1.6113377
-  lineCap: 1.0742643
+  lineCap: 1.2085032
   wordsColour: {r: 0.9254902, g: 0.9019608, b: 0.8235294, a: 1}
   titleColour: {r: 1, g: 1, b: 1, a: 1}
   lineColour: {r: 1, g: 1, b: 1, a: 1}

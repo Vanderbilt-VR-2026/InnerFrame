@@ -35,6 +35,9 @@ namespace InnerFrame.CafeTerrace.EditorTools
         // the frame's hint (CT_FrameQuest): this scene's settings for the shared dialogue UI, made from the Starry Night's
         public const string DialogueSettingsPath = CT_FrameAssets.Root + "/Resources/" + CT_FrameQuest.DialogueSettingsName + ".asset";
         public const string DialogueSettingsSource = "Assets/VanGogh/Prefabs/VG_Dialogue_StarryNight.asset";
+        // The hint's small line (the action) is 75 % of its title (the goal), as designed for the Cafe; the Starry
+        // Night's settings it is copied from have 67 %, small enough to be hard to read on a headset.
+        public const float LineToTitle = 0.75f;
 
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Build Prefab")]
         public static void Build()
@@ -148,12 +151,17 @@ namespace InnerFrame.CafeTerrace.EditorTools
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Make Hint Settings")]
         public static void MakeDialogueSettings()
         {
-            if (AssetDatabase.LoadAssetAtPath<VG_DialogueSettings>(DialogueSettingsPath) != null) return;
-            var source = Load<VG_DialogueSettings>(DialogueSettingsSource);
-            var settings = UnityEngine.Object.Instantiate(source);
-            settings.hintTitle = "";
-            Directory.CreateDirectory(Path.GetDirectoryName(DialogueSettingsPath));
-            AssetDatabase.CreateAsset(settings, DialogueSettingsPath);
+            var settings = AssetDatabase.LoadAssetAtPath<VG_DialogueSettings>(DialogueSettingsPath);
+            if (settings == null)
+            {
+                settings = UnityEngine.Object.Instantiate(Load<VG_DialogueSettings>(DialogueSettingsSource));
+                Directory.CreateDirectory(Path.GetDirectoryName(DialogueSettingsPath));
+                AssetDatabase.CreateAsset(settings, DialogueSettingsPath);
+            }
+            // set on the asset that is there (its GUID kept), not only when it is made: the Cafe's two differences
+            settings.hintTitle = "";                               // each hint brings its own title
+            settings.lineCap = settings.titleCap * LineToTitle;    // the action line, under the goal
+            EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             Debug.Log($"[CT Frame] hint settings made: {DialogueSettingsPath} (from {DialogueSettingsSource}): title {settings.titleCap:F3} deg, line {settings.lineCap:F3} deg ({settings.lineCap / settings.titleCap:P0} of the title), {settings.distance} m");
         }

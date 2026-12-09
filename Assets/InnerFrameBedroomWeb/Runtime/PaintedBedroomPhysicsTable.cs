@@ -43,8 +43,8 @@ namespace InnerFrame.PaintedBedroom
         }
 
         [Header("VR rig")]
-        [Tooltip("Scale of the XR Origin. Below 1 you are smaller, so the room feels bigger.")]
-        [Min(0.05f)] public float rigScale = 0.6f;
+        [Tooltip("Scale of the XR Origin. 1: the player is their real height (#233). Below 1 you are smaller, so the room feels bigger.")]
+        [Min(0.05f)] public float rigScale = 1f;
 
         [Tooltip("How far the controller rays reach, in metres. The teleport ray keeps its own distance.")]
         [Min(0.1f)] public float rayDistance = 1f;
@@ -58,7 +58,7 @@ namespace InnerFrame.PaintedBedroom
         [Header("Desktop rig (Play mode without a headset)")]
         [Tooltip("Player size on desktop, like Rig Scale in VR: eye height and body shrink with it. " +
                  "The painter's view (P) keeps the painter's own eye position.")]
-        [Min(0.05f)] public float desktopScale = 0.6f;
+        [Min(0.05f)] public float desktopScale = 1f;
 
         [Tooltip("How far away the dot can pick an object up, in metres.")]
         [Min(0.1f)] public float desktopReach = 1f;

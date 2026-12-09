@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de64a06580f2d4ad099a1235ea529ac4, type: 3}
   m_Name: CT_Layout
   m_EditorClassIdentifier: Assembly-CSharp::InnerFrame.CafeTerrace.CT_Layout
-  rigScale: 0.8
-  worldScale: 0.9
+  rigScale: 1
+  worldScale: 1.125
   eyeHeight: 1.6
   saturation: 0.94
   lightRange: 4

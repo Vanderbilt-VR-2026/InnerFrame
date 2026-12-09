@@ -65,7 +65,7 @@ public class DesktopTestRig : MonoBehaviour
         var origin = FindAnyObjectByType<XROrigin>();   // active rigs only: the Painted Bedroom has already switched to its own
         if (origin == null) return;
 
-        float scale = origin.transform.lossyScale.y;   // the Gallery's rig is scaled down; match it
+        float scale = origin.transform.lossyScale.y;   // match the scene's rig (1 in every scene since #233)
         var go = new GameObject("Desktop Test Rig (Editor only)");
         SceneManager.MoveGameObjectToScene(go, origin.gameObject.scene);
         go.transform.SetPositionAndRotation(origin.transform.position, Quaternion.Euler(0f, origin.transform.eulerAngles.y, 0f));

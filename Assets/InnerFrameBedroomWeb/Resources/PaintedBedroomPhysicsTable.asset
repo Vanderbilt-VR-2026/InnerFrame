@@ -12,10 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 842f67368317b4990a9d85ed79076252, type: 3}
   m_Name: PaintedBedroomPhysicsTable
   m_EditorClassIdentifier: Assembly-CSharp::InnerFrame.PaintedBedroom.PaintedBedroomPhysicsTable
-  rigScale: 0.8
+  rigScale: 1
   rayDistance: 2
   roomScale: 0.88888896
-  desktopScale: 0.8
+  desktopScale: 1
   desktopReach: 2
   rows:
   - objectName: SoapDish

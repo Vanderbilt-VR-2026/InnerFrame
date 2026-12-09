@@ -122,12 +122,12 @@ Set up like The Starry Night (`docs/starry-night/README.md` → Two players): no
 joins `InnerFrame_AlmondStudio` by itself and spawns your avatar. What the studio shares is done by **`AlmondLink`**
 (`Assets/Script/Network/`), one more component on each avatar beside `StarryNightLink`:
 
-- **The story.** Each player sends how far their visit has got (`AS_Game.Progress`: the letter taken, put away, the
-  window open, the brush taken, the tree in bloom). Each headset merges everyone else's into its own game
+- **The story.** Each player sends how far their visit has got (`AS_Game.Progress`: the letter taken, the window open,
+  the brush taken, the tree in bloom). Each headset merges everyone else's into its own game
   (`AS_Game.ShareRoom`, applied at the start of its `Update`), which plays it through the same paths as its own
   player's actions, so Vincent says the same lines on every headset:
-  - one player takes Theo's letter: it comes up in front of everyone, and it goes away for everyone when the first
-    player puts it away;
+  - one player takes Theo's letter: it comes up in front of everyone, and each player puts their own away. The bloom
+    waits for anyone still reading; someone who closes theirs after the window is open goes straight on to the brush;
   - one player opens the window: it opens for everyone, and everyone moves on to the brush;
   - the tree blooms for everyone when the player with the brush finishes, and each headset then plays its own ending
     (the easel, the film in Follow Vincent mode, the way out).
@@ -168,8 +168,8 @@ Both log `[AlmondRoom]` lines and exit 0 on PASS.
 - [V] Every GUID the Almond Studio scene, prefab, materials and controller use resolves to a committed `.meta` or
   to Unity/URP (checked 14 Nov on `340447a`); the tree is no longer a missing prefab.
 - [V] Two players, two Editors on one Mac (9 Dec 2026, branch `sonya/almond-sync`): `AlmondRoomTest` passed both roles,
-  in both cases. Playing through: the watching copy went Arrive > ReadLetter > Invite > TakeBrush > Paint > Done, its
-  brush followed the other's and couldn't be taken, the buds opened on it, and its brush went back to the sill. Leaving
+  in both cases. Playing through: the watching copy went Arrive > ReadLetter > TakeBrush > Paint > Done, kept
+  its letter up until it closed it itself, its brush followed the other's and couldn't be taken, the buds opened on it, and its brush went back to the sill. Leaving
   early: the painter left for the Gallery with 30 of 306 blossoms open; the watcher stayed at Paint with the same 30,
   the brush on the sill and free. Not tried: a late joiner, two players taking the brush at once, taking the brush up
   with the trigger after its holder left, the ending film with two players, two headsets.
@@ -189,7 +189,7 @@ Both log `[AlmondRoom]` lines and exit 0 on PASS.
    you face the window, it opens, the tree is in full bloom, then the colour drains into cream with no hitch or flash
    (the saturation needs post-processing on the camera for those seconds: is it there in a Quest build?), and the
    Gallery comes out of the same cream in front of the blank frame. Comfortable (no motion felt in the move)?
-8. Two headsets in the studio: one takes the letter (both read it), the other opens the window, one paints while the
+8. Two headsets in the studio: one takes the letter (both read it; each closes their own), the other opens the window, one paints while the
    other watches the brush and its beam; the buds open on both; both see the bloom and hear the same lines.
 
 ## Next steps

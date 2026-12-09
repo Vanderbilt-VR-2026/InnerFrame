@@ -8,9 +8,9 @@ using UnityEngine.SceneManagement;
 /// Shares Almond Studio (Assets/AlmondStudio) between players in the same room, the way StarryNightLink shares The Starry
 /// Night.
 ///
-/// - The story: each player sends how far their visit has got (AS_Game.Progress: the letter taken, put away, the window
-///   open, the brush taken, the tree in bloom). Each headset merges everyone else's into its own game (AS_Game.ShareRoom),
-///   which plays it through its own paths: everyone reads Theo's letter when one player takes it, Vincent says the same
+/// - The story: each player sends how far their visit has got (AS_Game.Progress: the letter taken, the window open,
+///   the brush taken, the tree in bloom). Each headset merges everyone else's into its own game (AS_Game.ShareRoom),
+///   which plays it through its own paths: Theo's letter comes up for everyone when one player takes it (each puts their own away), Vincent says the same
 ///   line on every headset, and the tree blooms for everyone. Progress only ever grows, and each player re-sends what it
 ///   has merged, so a late joiner catches up and a leaver takes nothing with it.
 /// - The blossoms: which buds are open, as bits. A bud one player's beam opens opens on every headset.
@@ -31,7 +31,6 @@ public class AlmondLink : NetworkBehaviour
 
     // The story, as this player's headset has it (its own progress and everything it merged).
     [Networked] public NetworkBool LetterTaken { get; set; }
-    [Networked] public NetworkBool Invited { get; set; }
     [Networked] public NetworkBool WindowOpen { get; set; }
     [Networked] public NetworkBool BrushTaken { get; set; }
     [Networked] public NetworkBool Done { get; set; }
@@ -83,7 +82,7 @@ public class AlmondLink : NetworkBehaviour
     public override void FixedUpdateNetwork()
     {
         if (!HasStateAuthority) return;
-        LetterTaken = outStory.letterTaken; Invited = outStory.invited; WindowOpen = outStory.windowOpen;
+        LetterTaken = outStory.letterTaken; WindowOpen = outStory.windowOpen;
         BrushTaken = outStory.brushTaken; Done = outStory.done;
         for (int i = 0; i < BlossomWords; i++) Blossoms.Set(i, outBlossoms[i]);
         Holding = holding; Stamp = stamp; Painting = painting;
@@ -92,7 +91,7 @@ public class AlmondLink : NetworkBehaviour
 
     AS_Shared Story => new AS_Shared
     {
-        letterTaken = LetterTaken, invited = Invited, windowOpen = WindowOpen, brushTaken = BrushTaken, done = Done,
+        letterTaken = LetterTaken, windowOpen = WindowOpen, brushTaken = BrushTaken, done = Done,
     };
 
     // Only your own avatar's link drives your headset's studio.

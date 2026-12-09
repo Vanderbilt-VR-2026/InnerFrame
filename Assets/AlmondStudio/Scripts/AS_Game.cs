@@ -15,12 +15,11 @@ namespace InnerFrame.AlmondStudio
     /// </summary>
     public struct AS_Shared
     {
-        public bool letterTaken, invited, windowOpen, brushTaken, done;
+        public bool letterTaken, windowOpen, brushTaken, done;
 
         public static AS_Shared Merge(AS_Shared a, AS_Shared b) => new AS_Shared
         {
             letterTaken = a.letterTaken || b.letterTaken,
-            invited = a.invited || b.invited,
             windowOpen = a.windowOpen || b.windowOpen,
             brushTaken = a.brushTaken || b.brushTaken,
             done = a.done || b.done,
@@ -86,7 +85,7 @@ namespace InnerFrame.AlmondStudio
         public void Begin()
         {
             Started = true;
-            sharedLetter = sharedInvite = false;
+            sharedLetter = false;
             ConnectTalk();
             ResetLines();
             WireBrush();
@@ -144,7 +143,6 @@ namespace InnerFrame.AlmondStudio
                     break;
                 case AS_State.Invite:
                     // his joy, then he asks you to help him paint something for the baby's room
-                    sharedInvite = true;
                     if (letterView != null) letterView.Hide();
                     Pose(layout.vincentHappyClip);
                     Say(layout.lineHappy);
@@ -202,7 +200,7 @@ namespace InnerFrame.AlmondStudio
                     break;
                 case AS_State.ReadLetter:
                     // put it away: the trigger again (after a moment), or it closes by itself
-                    if ((stateTime > layout.letterMinSeconds && (letterView == null || letterView.Arrived) && TriggerPressed()) || stateTime > layout.letterMaxSeconds) Enter(AS_State.Invite);
+                    if ((stateTime > layout.letterMinSeconds && (letterView == null || letterView.Arrived) && TriggerPressed()) || stateTime > layout.letterMaxSeconds) CloseLetter();
                     break;
                 case AS_State.Invite:
                     // after his joy: he turns to the window, points at the tree, then turns back to you and asks
@@ -341,14 +339,13 @@ namespace InnerFrame.AlmondStudio
 
         /// <summary>Begin has run (AlmondLink waits for it).</summary>
         public bool Started { get; private set; }
-        bool sharedLetter, sharedInvite;
+        bool sharedLetter;
         AS_Shared room;
 
         /// <summary>This headset's visit, for the room (AlmondLink sends it).</summary>
         public AS_Shared Progress => new AS_Shared
         {
             letterTaken = sharedLetter,
-            invited = sharedInvite,
             windowOpen = window != null && window.IsOpening,
             brushTaken = State >= AS_State.Paint,
             done = State == AS_State.Done,
@@ -378,7 +375,7 @@ namespace InnerFrame.AlmondStudio
         void ApplyRoom()
         {
             var r = room;
-            if (r.done && State != AS_State.Done)
+            if (r.done && State != AS_State.Done && State != AS_State.ReadLetter)   // the bloom waits while you read the letter
             {
                 PutLetterAway();
                 if (window != null && !window.IsOpening) window.Open();
@@ -386,12 +383,20 @@ namespace InnerFrame.AlmondStudio
                 Enter(AS_State.Done);
                 return;
             }
-            // Theo's letter: everyone reads it with the one who took it, and puts it away with whoever does first
+            // Theo's letter: it comes up for everyone with the one who took it; each player puts their own away (CloseLetter)
             if (r.letterTaken && State == AS_State.Arrive && letterInHand != null) Enter(AS_State.ReadLetter);
-            if (r.invited && State == AS_State.ReadLetter) Enter(AS_State.Invite);
             // the window: Update's own check then moves Arrive / Invite on to TakeBrush
             if (r.windowOpen && window != null && !window.IsOpening) window.Open();
             if (r.brushTaken && State == AS_State.TakeBrush) Enter(AS_State.Paint);
+        }
+
+        /// <summary>You put the letter away: Vincent tells you his news and asks for your help. If another player has already
+        /// opened the window meanwhile, what he'd ask is done: straight on to the brush.</summary>
+        public void CloseLetter()
+        {
+            if (State != AS_State.ReadLetter) return;
+            if (window != null && window.IsOpening) { PutLetterAway(); Enter(AS_State.TakeBrush); }
+            else Enter(AS_State.Invite);
         }
 
         void PutLetterAway()

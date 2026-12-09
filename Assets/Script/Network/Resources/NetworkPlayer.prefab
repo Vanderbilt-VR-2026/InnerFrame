@@ -438,8 +438,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::AlmondLink
   _LetterTaken:
     _value: 0
-  _Invited:
-    _value: 0
   _WindowOpen:
     _value: 0
   _BrushTaken:

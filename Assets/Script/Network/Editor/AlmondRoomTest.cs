@@ -12,8 +12,8 @@ using UnityEngine;
 ///   ALMOND_ROLE=lead   plays the story: takes Theo's letter, puts it away, opens the window, takes the brush (as the
 ///                      Editor's G does), moves it, opens some blossoms with it, and blooms the tree. Passes if its own
 ///                      story got to Done and the other player's link re-sends Done (the round trip).
-///   ALMOND_ROLE=follow does nothing itself. Passes if its story went through the same steps (ReadLetter, Invite,
-///                      TakeBrush, Paint, Done), its brush followed the lead's (moved off the sill, can't be taken), at
+///   ALMOND_ROLE=follow only puts its own letter away, once the lead has closed theirs and opened the window (its own
+///                      must still be up). Passes if its story went through ReadLetter, TakeBrush, Paint, Done, its brush followed the lead's (moved off the sill, can't be taken), at
 ///                      least one blossom opened on it before Done, and the brush went back to the sill when let go.
 /// With ALMOND_CASE=leave in both, the lead instead goes back to the Gallery while painting. The follower passes if its
 /// tree doesn't bloom, its story stays at Paint, and the brush is back on the sill, free to take.
@@ -33,7 +33,7 @@ public static class AlmondRoomTest
     // the follower's observations
     static AS_State lastState;
     static string statesSeen;
-    static bool followed, blossomsBeforeDone, returned, roundTrip;
+    static bool keptReading, followed, blossomsBeforeDone, returned, roundTrip;
     static int blossomsAtPaint;
     static float maxBrushOff;
     static Vector3 home;
@@ -56,7 +56,7 @@ public static class AlmondRoomTest
         left = false;
         paintedWas = PlayerPrefs.GetInt(PaintingNames.AlmondPaintedPref, 0);   // leaving the studio sets it; put back at the end
         step = 0; stepStarted = started = EditorApplication.timeSinceStartup;
-        statesSeen = ""; followed = blossomsBeforeDone = returned = roundTrip = false; maxBrushOff = 0f; blossomsAtPaint = 0;
+        statesSeen = ""; keptReading = followed = blossomsBeforeDone = returned = roundTrip = false; maxBrushOff = 0f; blossomsAtPaint = 0;
         lastState = (AS_State)(-1);
         EditorApplication.update -= Tick; EditorApplication.update += Tick;
     }
@@ -171,6 +171,13 @@ public static class AlmondRoomTest
     static void FollowStep(AS_Game game)
     {
         if (game.State != lastState) { lastState = game.State; statesSeen += (statesSeen.Length > 0 ? " > " : "") + game.State; Log($"state {game.State}"); }
+        // the lead has put their letter away and opened the window: ours stays up until we put it away
+        if (game.State == AS_State.ReadLetter && game.window.IsOpen && !keptReading)
+        {
+            keptReading = true;
+            Log("still reading after the other player closed theirs and opened the window; closing ours");
+            game.CloseLetter();
+        }
         if (game.BrushFollowing)
         {
             if (!followed) Log("the brush follows the other player's");
@@ -195,9 +202,9 @@ public static class AlmondRoomTest
         }
         if (game.State == AS_State.Done && returned && InStep > 2)
         {
-            bool order = statesSeen.Contains("ReadLetter > Invite > TakeBrush > Paint > Done");
-            Finish(order && followed && maxBrushOff > 0.3f && blossomsBeforeDone,
-                   $"states {statesSeen}; brush followed {followed} (up to {maxBrushOff:F2} m off the sill); blossoms before Done {blossomsBeforeDone}; returned {returned}");
+            bool order = statesSeen.Contains("ReadLetter > TakeBrush > Paint > Done");
+            Finish(order && keptReading && followed && maxBrushOff > 0.3f && blossomsBeforeDone,
+                   $"states {statesSeen}; kept reading {keptReading}; brush followed {followed} (up to {maxBrushOff:F2} m off the sill); blossoms before Done {blossomsBeforeDone}; returned {returned}");
         }
     }
 

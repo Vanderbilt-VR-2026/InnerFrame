@@ -32,8 +32,12 @@ Material:
     - _Alpha: 0
     - _Aspect: 0.8
     - _EdgeFade: 0.04
+    - _EdgeWidth: 0.006
+    - _Found: 0
     - _TanHalfFov: 0.637
     m_Colors:
+    - _EdgeColor: {r: 1, g: 0.78, b: 0.31999996, a: 1}
+    - _OpeningSize: {r: 0.24, g: 0.32, b: 0, a: 0}
     - _PainterForward: {r: 0, g: 0, b: 1, a: 0}
     - _PainterRight: {r: 1, g: 0, b: 0, a: 0}
     - _PainterUp: {r: 0, g: 1, b: 0, a: 0}

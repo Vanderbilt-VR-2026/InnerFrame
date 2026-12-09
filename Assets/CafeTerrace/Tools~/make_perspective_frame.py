@@ -26,7 +26,13 @@ from mathutils import Vector
 OPEN_W, OPEN_H = 0.24, 0.32     # the opening, portrait: the layout's painting view is 1122 x 1402
 BAR = 0.04                      # width of each of the four bars; the outer frame is OPEN + 2 x BAR = 0.32 x 0.40
 DEPTH = 0.03                    # thickness of the bars, front to back
-LEG_LENGTH = 1.20               # below the bottom bar, without the spike
+LEG_LENGTH = 1.38               # below the bottom bar, without the spike
+# Planted, the spike tips are on the ground, so the opening's centre stands OPEN_H / 2 + BAR + LEG_LENGTH + SPIKE_LENGTH
+# = 1.66 above it. Planted where it was held (about 0.45 ahead of the eye), that puts the centre on the painting view's
+# own axis, which looks 8 degrees UP (CT_Layout "painting", pitch 8), for a 1.60 eye: 1.60 + 0.445 x tan 8 = 1.66.
+# So the opening frames the middle of the composition, awning to terrace. At 1.20 it stood at 1.48 and showed only
+# the lower half, part of it below the picture's edge. CT_FrameSetup.LegLength must match (it places the plant anchor
+# and the leg colliders).
 LEG_TOP, LEG_BOTTOM = 0.032, 0.020   # the legs' square section, tapering down
 SPIKE_LENGTH = 0.08
 SPIKE_RADIUS = 0.012

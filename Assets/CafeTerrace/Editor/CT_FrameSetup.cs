@@ -19,7 +19,9 @@ namespace InnerFrame.CafeTerrace.EditorTools
     {
         // The prop, as Tools~/make_perspective_frame.py builds it (player metres). CT_Checks compares these with the mesh.
         public const float OpeningWidth = 0.24f, OpeningHeight = 0.32f, Bar = 0.04f, Depth = 0.03f;
-        public const float LegLength = 1.20f, LegThickness = 0.032f, SpikeLength = 0.08f;
+        // LegLength places the plant anchor (the spike tips) and the leg colliders: it must be the script's LEG_LENGTH, or the
+        // planted frame floats or sinks while its mesh says otherwise
+        public const float LegLength = 1.38f, LegThickness = 0.032f, SpikeLength = 0.08f;
         public const float OverlayZ = -0.005f, WiresZ = 0f;    // the overlay is the nearer of the two to the holder
         public const int OverlayQueue = 3000, WiresQueue = 3001;   // set, not left to sorting: the wires are drawn over the picture
         public static readonly Color WiresTint = new Color(0.80f, 0.76f, 0.70f, 0.90f);   // a warm grey

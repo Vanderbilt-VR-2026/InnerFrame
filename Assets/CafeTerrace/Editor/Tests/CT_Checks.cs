@@ -181,6 +181,7 @@ namespace InnerFrame.CafeTerrace
             foreach (var q in new[] { overlay, wires })
                 Check(Mathf.Abs(q.lossyScale.x - 0.24f) < Mm && Mathf.Abs(q.lossyScale.y - 0.32f) < Mm, $"{q.name} fills the opening, 24 x 32 cm: {q.lossyScale.x * 100f:F2} x {q.lossyScale.y * 100f:F2} cm");
             Check(root.GetComponentsInChildren<Collider>(true).All(c => !InRoot(root, c).Intersects(new Bounds(Vector3.zero, new Vector3(0.23f, 0.31f, 0.001f)))), "no collider across the opening");
+            Model(root, carry);
 
             var om = overlay.GetComponent<Renderer>().sharedMaterial; var wm = wires.GetComponent<Renderer>().sharedMaterial;
             Check(om != null && om.shader != null && om.shader.name == "InnerFrame/CafeTerrace/FrameWindow", $"the overlay has its material: {(om != null ? om.name + ", " + om.shader.name : "none")}");
@@ -329,6 +330,22 @@ namespace InnerFrame.CafeTerrace
             planted = carry.TryPlant();
             for (int k = 0; k < 5; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); }
             Check(planted && w.PlantedCorrect && right == 1 && wrong == 1 && lost == 1, at + $"planted there: OnPlantedCorrect once, no OnLostFound for it (right {right}, wrong {wrong}, lost {lost})");
+            // planted right, as tall as it stands, it must not stand in Vincent or his easel (both beside the spot)
+            Physics.SyncTransforms();
+            var frameColliders = carry.GetComponentsInChildren<BoxCollider>().Where(c => c.enabled && !c.isTrigger).ToArray();
+            if (vincent != null)
+                Check(!frameColliders.Any(c => Physics.ComputePenetration(c, c.transform.position, c.transform.rotation, vincent, vincent.transform.position, vincent.transform.rotation, out _, out _)),
+                    at + $"planted right, it does not stand in Vincent (his capsule {Flat(vincent.transform.TransformPoint(vincent.center) - carry.transform.position) / m:F2} player m away, centre to centre)");
+            else Skip(at + "planted right, clear of Vincent: no capsule on him");
+            var easel = cafe.Vincent != null ? cafe.Vincent.transform.Find("VG_Easel") : null;
+            var easelParts = easel != null ? easel.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled).ToArray() : new Renderer[0];
+            if (easelParts.Length > 0)
+            {
+                var eb = easelParts[0].bounds; foreach (var part in easelParts.Skip(1)) eb.Encapsulate(part.bounds);
+                float gap = frameColliders.Min(c => Gap(c.bounds, eb)) / m;
+                Check(gap > 0.05f, at + $"planted right, it is clear of the easel's bounds: {gap * 100f:F1} cm (player) between their boxes");
+            }
+            else Skip(at + "planted right, clear of the easel: no easel renderer under Vincent");
             Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.Hint == CT_FrameHint.PlantedRight && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
             Check(entered.SequenceEqual(new[] { CT_FrameStep.FindThePainting, CT_FrameStep.NightWithoutBlack }), at + $"the steps were entered in order, each once: {string.Join(", ", entered)}");
             Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 4, at + $"four lines given to Vincent in all: {quest.LinesGiven}");
@@ -609,6 +626,73 @@ namespace InnerFrame.CafeTerrace
         }
 
         static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+
+        /// <summary>The model against the prefab, measured from the mesh itself (Tools~/make_perspective_frame.py builds it;
+        /// CT_FrameSetup copies its lengths). The plant anchor, the leg colliders and the opening quads are placed from
+        /// CT_FrameSetup's constants, so a mesh re-exported with other lengths, and those constants left alone, would
+        /// stand the frame in the ground or above it while every check on the prefab alone still passed.</summary>
+        static void Model(Transform root, CT_FrameCarry carry)
+        {
+            var model = root.Find("Model");
+            var mesh = model != null ? model.GetComponent<MeshFilter>()?.sharedMesh : null;
+            Check(mesh != null, "the prefab's Model has its mesh");
+            if (mesh == null) return;
+            Check(model.localPosition == Vector3.zero && model.localRotation == Quaternion.identity && model.localScale == Vector3.one,
+                $"the Model sits on the frame's own axes, so the mesh's +Z is the frame's: position {model.localPosition}, rotation {model.localRotation.eulerAngles}, scale {model.localScale}");
+            var v = mesh.vertices.Select(p => root.InverseTransformPoint(model.TransformPoint(p))).ToArray();
+            var t = mesh.triangles;
+            float lowest = v.Min(p => p.y), anchor = carry.plantAnchor.localPosition.y;
+            Check(Mathf.Abs(lowest - anchor) < Mm, $"the mesh's spike tips are the plant anchor: lowest point {lowest:F4}, anchor {anchor:F4} ({(lowest - anchor) * 1000f:F2} mm)");
+            var legs = root.GetComponentsInChildren<BoxCollider>(true).Where(b => b.name.StartsWith("Leg_")).Select(b => InRoot(root, b)).ToArray();
+            Check(legs.Length == 2 && legs.All(b => Mathf.Abs(b.min.y - lowest) < Mm),
+                $"the two leg colliders reach down to the spike tips: {string.Join(", ", legs.Select(b => b.min.y.ToString("F4")))} against {lowest:F4}");
+            float openingCentre = CT_FrameSetup.OpeningHeight * 0.5f + CT_FrameSetup.Bar + CT_FrameSetup.LegLength + CT_FrameSetup.SpikeLength;
+            Check(Mathf.Abs(-anchor - openingCentre) < Mm, $"planted, the opening's centre stands {-anchor:F3} player m above the ground (the setup's lengths: {openingCentre:F3})");
+
+            // the opening, from rays along z through the mesh: from the origin, 0.1 mm steps out along each axis to the first triangle
+            bool Hit(float x, float y)
+            {
+                var o = new Vector3(x, y, -1f);
+                for (int i = 0; i < t.Length; i += 3) if (RayHits(o, Vector3.forward, v[t[i]], v[t[i + 1]], v[t[i + 2]])) return true;
+                return false;
+            }
+            float Edge(Vector2 step) { for (int k = 0; k < 4000; k++) { var p = step * k * 0.0001f; if (Hit(p.x, p.y)) return k * 0.0001f; } return float.NaN; }
+            float right = Edge(Vector2.right), left = Edge(Vector2.left), top = Edge(Vector2.up), bottom = Edge(Vector2.down);
+            float w = left + right, h = top + bottom;
+            bool cornersOpen = !Hit(right - Mm, top - Mm) && !Hit(-left + Mm, top - Mm) && !Hit(right - Mm, -bottom + Mm) && !Hit(-left + Mm, -bottom + Mm);
+            Check(Mathf.Abs(w - CT_FrameSetup.OpeningWidth) < Mm && Mathf.Abs(h - CT_FrameSetup.OpeningHeight) < Mm && h > w && cornersOpen,
+                $"the mesh's own opening is 24 x 32 cm, portrait, open to its corners: {w * 100f:F2} x {h * 100f:F2} cm (corners open {cornersOpen})");
+            Check(Mathf.Abs(right - left) * 0.5f < Mm && Mathf.Abs(top - bottom) * 0.5f < Mm,
+                $"the frame's origin is the centre of the mesh's opening: off by ({(right - left) * 500f:F2}, {(top - bottom) * 500f:F2}) mm");
+            // the bars (above the legs' tops; the legs are a little thicker) are Depth deep along z, and the whole mesh centred on 0
+            float barsFrom = -(CT_FrameSetup.OpeningHeight * 0.5f + CT_FrameSetup.Bar) + Mm;
+            var bars = v.Where(p => p.y > barsFrom).ToArray();
+            float bMin = bars.Min(p => p.z), bMax = bars.Max(p => p.z), zMin = v.Min(p => p.z), zMax = v.Max(p => p.z);
+            Check(Mathf.Abs(bMax - bMin - CT_FrameSetup.Depth) < Mm && Mathf.Abs(zMax + zMin) < Mm,
+                $"the bars are {(bMax - bMin) * 100f:F1} cm deep along z, the mesh centred on 0 ({zMin:F4} to {zMax:F4}), and the rays above go along z: the opening looks along the frame's Z");
+        }
+
+        /// <summary>The distance between two axis-aligned boxes; 0 when they touch or overlap.</summary>
+        static float Gap(Bounds a, Bounds b)
+        {
+            float dx = Mathf.Max(0f, Mathf.Max(a.min.x - b.max.x, b.min.x - a.max.x));
+            float dy = Mathf.Max(0f, Mathf.Max(a.min.y - b.max.y, b.min.y - a.max.y));
+            float dz = Mathf.Max(0f, Mathf.Max(a.min.z - b.max.z, b.min.z - a.max.z));
+            return Mathf.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        /// <summary>Möller-Trumbore: does the ray from `o` along `d` cross the triangle abc (either face)?</summary>
+        static bool RayHits(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 e1 = b - a, e2 = c - a, p = Vector3.Cross(d, e2);
+            float det = Vector3.Dot(e1, p);
+            if (Mathf.Abs(det) < 1e-12f) return false;
+            float inv = 1f / det; Vector3 s = o - a;
+            float u = Vector3.Dot(s, p) * inv; if (u < 0f || u > 1f) return false;
+            Vector3 q = Vector3.Cross(s, e1);
+            float w = Vector3.Dot(d, q) * inv; if (w < 0f || u + w > 1f) return false;
+            return Vector3.Dot(e2, q) * inv > 0f;
+        }
 
         static Bounds InRoot(Transform root, Collider c)
         {

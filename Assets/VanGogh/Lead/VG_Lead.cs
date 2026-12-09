@@ -28,6 +28,9 @@ public class VG_Lead : MonoBehaviour
 
     /// <summary>When set by a guided scene, keep this visitor with him. A missing head pauses the walk.</summary>
     public Func<Transform> Visitor;
+    /// <summary>When set, he walks at this many metres a second instead (0: he waits), whatever the visitor does: another
+    /// player's headset leads him (BedroomLink).</summary>
+    public Func<float> Pace;
     public const float VisitorSpeedLimit = 0.75f, SlowDistance = 1.5f, WaitDistance = 3f, ResumeDistance = 2f;
     public bool WaitingForVisitor { get; private set; }
     public float VisitorDistance { get; private set; }
@@ -81,7 +84,7 @@ public class VG_Lead : MonoBehaviour
     /// ahead may still be approached along the existing safe path.</summary>
     public bool CanContinueWithVisitor()
     {
-        if (Visitor == null) { WaitingForVisitor = false; return true; }
+        if (Visitor == null || Pace != null) { WaitingForVisitor = false; return true; }
         var visitor = Visitor();
         if (visitor == null || body == null)
         {
@@ -107,7 +110,12 @@ public class VG_Lead : MonoBehaviour
         if (!CanContinueWithVisitor()) { Hold(); return; }
         dt = Mathf.Max(0f, dt);
         float targetSpeed = speed;
-        if (Visitor != null)
+        if (Pace != null)
+        {
+            pacedSpeed = Mathf.Max(0f, Pace());
+            if (pacedSpeed <= 0f) { Hold(); return; }
+        }
+        else if (Visitor != null)
         {
             targetSpeed = Mathf.Min(speed, VisitorSpeedLimit) * Mathf.Lerp(1f, 0.2f,
                 Mathf.InverseLerp(SlowDistance, WaitDistance, VisitorDistance));
@@ -117,7 +125,8 @@ public class VG_Lead : MonoBehaviour
         }
         else pacedSpeed = targetSpeed;
         float left = pacedSpeed * dt;
-        float paceRatio = Visitor != null ? Mathf.Clamp01(pacedSpeed / Mathf.Max(speed, 0.001f)) : 1f;
+        bool paced = Visitor != null || Pace != null;
+        float paceRatio = paced ? Mathf.Clamp01(pacedSpeed / Mathf.Max(speed, 0.001f)) : 1f;
         float before = Walked;
         while (left > 0f && next < path.Length)
         {
@@ -143,7 +152,7 @@ public class VG_Lead : MonoBehaviour
         {
             bool walking = Moving && pacedSpeed > 0.001f;
             // The existing walk state is authored for `speed`; keep its stride in step with our slower travel.
-            animator.speed = Visitor != null && walking ? Mathf.Max(0.01f, paceRatio) : 1f;
+            animator.speed = paced && walking ? Mathf.Max(0.01f, paceRatio) : 1f;
             animator.SetBool(walkBool, walking);
         }
     }

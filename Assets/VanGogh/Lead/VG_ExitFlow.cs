@@ -8,7 +8,7 @@ using UnityEngine;
 /// Back: the player menu's own way back, unchanged. Follow: the scene walks him (Walk, stepped here: true when the
 /// gold should begin), and the opening's gold (VG_GoldLight) rises then, or after goldAfter seconds of unpaused walking,
 /// hides him once full and stays through the load of `next`. If it clears without a scene change, he and the card
-/// come back. Each headset runs its own (only the café's walk is shared: CafeLink). The scene steps it, so its tests' clock drives it.
+/// come back. Each headset runs its own (only the walks in the café and The Bedroom are shared: CafeLink, BedroomLink). The scene steps it, so its tests' clock drives it.
 /// </summary>
 public class VG_ExitFlow : MonoBehaviour
 {

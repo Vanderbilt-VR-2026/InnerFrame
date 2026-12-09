@@ -217,6 +217,7 @@ GameObject:
   - component: {fileID: 6656572657785465561}
   - component: {fileID: 4592548581106864218}
   - component: {fileID: 3618752200091474865}
+  - component: {fileID: 3006162330444580953}
   m_Layer: 0
   m_Name: NetworkPlayer
   m_TagString: Untagged
@@ -267,6 +268,7 @@ MonoBehaviour:
   - {fileID: 6656572657785465561}
   - {fileID: 4592548581106864218}
   - {fileID: 3618752200091474865}
+  - {fileID: 3006162330444580953}
   - {fileID: 5005835080729303840}
   - {fileID: 4186508097572093891}
   - {fileID: 9045772717903305619}
@@ -470,6 +472,26 @@ MonoBehaviour:
   _Walking:
     _value: 0
   _Walked: 0
+--- !u!114 &3006162330444580953
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4079869999034420555}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fc12374bca9704c3ebaec57cb3fdb53b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BedroomLink
+  _Walking:
+    _value: 0
+  _Leading:
+    _value: 0
+  _Turn: 0
+  _Walked: 0
+  _Speed: 0
+  _Phase: 0
 --- !u!1 &4751251905416396814
 GameObject:
   m_ObjectHideFlags: 0

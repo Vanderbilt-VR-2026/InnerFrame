@@ -17,6 +17,7 @@ Code: `Assets/Script/Network/`.
 | `StarryNightLink` | On each avatar: shares The Starry Night's progress and its lantern, sketchbook and page (`docs/starry-night/README.md` → Two players). |
 | `AlmondLink` | On each avatar: shares Almond Studio's story, its blossoms and the brush (`docs/almond/README.md` → Two players). |
 | `CafeLink` | On each avatar: shares Vincent's walk in the Café Terrace (`docs/cafe-terrace/README.md` → Two players). |
+| `BedroomLink` | On each avatar: shares Vincent's walk out of the Painted Bedroom (`docs/vangogh/README.md` → The way on from the Painted Bedroom). |
 | `Editor/NetworkPlayerPrefabBuilder` | Builds `Resources/NetworkPlayer.prefab`, the one player prefab for every scene. Menu: **InnerFrame → Multiplayer → Rebuild Network Player Prefab**. |
 | `Editor/NetworkGrabbableMenu` | Makes many objects shared at once (see below). |
 | `Editor/PlayerAvatarPoseTest`, `Editor/PlayerAvatarRoomTest` | Checks for the player bodies (see "Player bodies"). |

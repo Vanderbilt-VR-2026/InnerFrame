@@ -12,7 +12,8 @@ namespace InnerFrame.CafeTerrace
     /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose, PainterPose, the painting view), stands the
     /// frame beside Vincent, tells it where the painter stood and starts the steps around it (CT_FrameQuest), his
     /// hints on each release of the trigger (CT_FrameHints, CT_FrameVoice) and the chime (CT_FrameSounds). The first
-    /// release also brings the painting he holds out (CT_Parchment, out of the world until then). The sky is Cici's painted
+    /// release also brings the painting he holds out (CT_Parchment, out of the world until then). Planted right, he brings
+    /// a coffee to Table_09 (CT_Coffee, CT_Cup: out of the world until he sets it down). The sky is Cici's painted
     /// night behind one switch (CT_NightSky, on Resources/CT_NightSky.prefab).
     /// Lengths are PLAYER metres, multiplied by the layout's rigScale here and nowhere else.
     /// </summary>
@@ -40,6 +41,8 @@ namespace InnerFrame.CafeTerrace
         public CT_FrameQuest Quest { get; private set; }
         public CT_FrameSounds Sounds { get; private set; }
         public CT_FrameVoice Voice { get; private set; }
+        /// <summary>The coffee at the end (CT_Coffee). Null when its cup prefab, Table_09's collider or Vincent's Figure is missing.</summary>
+        public CT_Coffee Coffee { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -133,6 +136,8 @@ namespace InnerFrame.CafeTerrace
                     if (parchment != null && !parchment.Offered) { parchment.Offer(); voice.After(CT_FrameQuest.LineOffer); }
                 };
                 frame.Taken += voice.PrewarmHints;
+                Coffee = CT_Coffee.Spawn(cafe, quest, voice, sounds, transform);
+                if (Coffee != null) Coffee.Parchment = parchment;
             }
             // the sky: Cici's painted night, and the frame's picture rendered against it, behind one switch on
             // Resources/CT_NightSky.prefab (CT_NightSky). Unticked, it changes nothing.

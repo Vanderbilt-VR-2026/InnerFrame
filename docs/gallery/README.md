@@ -21,6 +21,11 @@ Open `Assets/Scenes/Gallery.unity` and press Play (XR Device Simulator) or build
 
 On first arrival, choose **Follow Vincent** to follow the gold to Vincent’s self-portrait and then to the next unfinished painting, or **Explore Freely** to browse without a trail. In the Gallery, **Menu → My Visit** lets you change mode or review progress. See [Choosing a Gallery visit](../gallery-welcome/README.md).
 
+Until you choose, and in Follow Vincent while a stop is left, a one-line sign on the wall to the left of Vincent's
+portrait names the next stop: "Your journey starts in The Bedroom.", then "Your journey continues in ..." (placeholder
+words, Serena's to write). It is gone in Explore Freely and once all four stops are complete. It is made when the Gallery
+loads (`Assets/GalleryStartCaption`), not saved in the scene.
+
 ## Layout (Unity coordinates)
 
 **One source of truth: `Assets/Art/Gallery/Layout/GalleryLayout.asset`** (class `Assets/Art/Gallery/Scripts/GalleryLayout.cs`).
@@ -257,6 +262,9 @@ Blender --background --factory-startup --python Art/Source/Gallery/make_tripo_pr
 
 ## Hardware tests to run on a headset
 
+- The start sign left of Vincent's portrait (Follow Vincent): readable from the end of the gold trail and from about 2 m
+  without stepping closer; it covers none of his portrait, its label or his words; it is gone after Explore Freely; after
+  The Bedroom is complete it names Café Terrace at Night.
 - Spawn: you face The Bedroom; Vincent's portrait is on your left by the door; nothing is in the way.
 - Point at each painting from close, from the middle and from across the room: the rim shows, the trigger opens the menu
   beside it (or in front of you from afar), readable; Enter fades into the right scene; the blank frame says Not painted yet.

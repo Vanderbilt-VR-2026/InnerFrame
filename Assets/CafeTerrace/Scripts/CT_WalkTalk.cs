@@ -18,7 +18,7 @@ namespace InnerFrame.CafeTerrace
     /// fallback is (CT_ExitTrigger.OpenChoice). It is made only when the walk starts and nothing is left to grab: a shown
     /// panel refuses grabs by a hand whose ray crosses it (VG_PanelInteraction).
     ///
-    /// The clips are made (VincentVoice.Speak) as soon as the flow leaves Waiting, while the card is read. A line whose
+    /// The clips are made (VincentVoice.Speak) WarmAfter seconds into the visit, long before the card. A line whose
     /// clip is not there in time is shown as text for its reading time. Each line waits for the one before on the
     /// AudioSource itself, with a real-time limit, so a stuck audio clock cannot hold the walk's words for ever.
     ///
@@ -34,6 +34,8 @@ namespace InnerFrame.CafeTerrace
         // -------------------------------------------------------------------------------------------------------------
 
         [Tooltip("Seconds of quiet between two lines.")] public float gapSeconds = 0.35f;
+        /// <summary>Seconds into the visit after which the walking lines' clips are made (VincentVoice), ahead of the walk.</summary>
+        public const float WarmAfter = 20f;
 
         /// <summary>The lines said on this walk, in order (set when it starts), and how many have started.</summary>
         public IReadOnlyList<string> Said => said;
@@ -74,7 +76,9 @@ namespace InnerFrame.CafeTerrace
             }
             var flow = exit.Flow;
             if (flow == null || exit.Lead == null) return;   // no walk in this visit (not Follow Vincent, or no way on)
-            if (!warming && flow.Now != VG_ExitFlow.Beat.Waiting) { warming = true; StartCoroutine(Warm()); }
+            // the clips ahead of the walk: WarmAfter seconds into the visit (clear of his first line), or at the latest as the
+            // card is asked for. Made only when the card opens, a quick Follow left the first lines without a voice
+            if (!warming && (Time.timeSinceLevelLoad >= WarmAfter || flow.Now != VG_ExitFlow.Beat.Waiting)) { warming = true; StartCoroutine(Warm()); }
             if (!walking && flow.Now == VG_ExitFlow.Beat.Walking) { walking = true; StartCoroutine(Talk(flow)); }
         }
 

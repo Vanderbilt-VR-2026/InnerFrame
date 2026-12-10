@@ -14,9 +14,16 @@ namespace InnerFrame.CafeTerrace
     ///   - the TRIGGER, held, is looking through it: TriggerDown / TriggerUp, which CT_PerspectiveFrame turns into the
     ///     picture and Vincent's hints. It arrives as XRI's `activated` / `deactivated` events, which only the hand that
     ///     holds the object sends.
-    ///   - A (the right controller's primary button) plants it: it leaves the hand and stands upright with its spikes
-    ///     on the ground under it, facing the way it was held. Taking hold of it again pulls it out.
-    /// Let go without planting, it goes back to where it stood.
+    ///   - Letting go of the grip plants it where it is: it stands upright with its spikes on the ground under it,
+    ///     facing the way it was held, and CT_PerspectiveFrame scores it exactly as an A plant (OnPlanted). It is
+    ///     settled at the end of that frame (LateUpdate), so the other hand taking it over is not a let-go (Ended).
+    ///   - A (the right controller's primary button) plants it the same way without opening the hand.
+    /// Taking hold of it again pulls it out. Only when there is no ground within reach below it (StandPose) is a plant
+    /// refused: PlantRefused is raised so the scene can say so (CT_FrameQuest's "Not quite here"), and a frame let go
+    /// there goes back to where it stood; from A it simply stays in the hand.
+    /// Why letting go plants: until 2026-12-09 a let-go always sent the frame back to its rest, and only A planted. On
+    /// a headset that read as "it always falls back, the task is impossible": letting go is the gesture people make to
+    /// set a thing down, and the hint called it "put it down". A stays, as a second way (it was confirmed on a headset).
     ///
     /// In a hand and on its way back its colliders are triggers; planted and at rest they are solid (Solidity, as
     /// SN_Grabbable). XRI's GravityProvider grounds the player with a sphere cast down from the head that ignores
@@ -39,23 +46,30 @@ namespace InnerFrame.CafeTerrace
         public Transform plantAnchor;
         [Tooltip("Player metres: how far below the spike tips the ground may be and the frame still plants.")]
         public float plantReach = 1.5f;
-        [Tooltip("Seconds to go back to its rest when let go without planting.")]
+        [Tooltip("Seconds to go back to its rest when let go where it cannot stand (no ground within reach below it).")]
         public float returnSeconds = 0.6f;
 
         /// <summary>World units per player metre: the layout's rigScale. Also the frame's own scale.</summary>
         public float MetresToWorld { get; private set; } = 1f;
-        public bool Held => heldByCode || (Grab != null && Grab.isSelected);
+        /// <summary>In a hand; also for the rest of the frame in which a hand let go of it, until LateUpdate settles that
+        /// let-go (Ended): a hand-over is not a let-go, and for that frame nothing may read the frame as put down (his
+        /// hint given back, the planted view, the hint going blank).</summary>
+        public bool Held => heldByCode || letGoPending || (Grab != null && Grab.isSelected);
         public bool Planted { get; private set; }
-        /// <summary>True from spawn until it is first taken, and again after it has gone back to its rest.</summary>
+        /// <summary>True from spawn until it is first taken, and again after a refused let-go has sent it back to its rest.</summary>
         public bool AtRest { get; private set; } = true;
         public Pose Rest { get; private set; }
-        /// <summary>Its colliders are triggers now: in a hand, or on its way back to its rest.</summary>
+        /// <summary>Its colliders are triggers now: in a hand, or on its way back to its rest after a refused let-go.</summary>
         public bool CollidersAreTriggers { get; private set; }
         public bool Returning => returning;
+        /// <summary>How many plants have been refused (no ground within reach), by A or by letting go.</summary>
+        public int PlantsRefused { get; private set; }
 
         public event Action Taken;
         /// <summary>Planted, with where it stands (world).</summary>
         public event Action<Pose> PlantedAt;
+        /// <summary>A plant refused: no ground within reach below it. Raised before a let-go sends it back to its rest.</summary>
+        public event Action PlantRefused;
         public event Action PulledUp;
         /// <summary>The trigger, pressed and let go, by the hand that holds the frame (only while it is held).</summary>
         public event Action TriggerDown, TriggerUp;
@@ -69,7 +83,7 @@ namespace InnerFrame.CafeTerrace
         XRGrabInteractable grab;
         Rigidbody body;
         Collider[] own;
-        bool planting, returning, heldByCode, hooked;
+        bool planting, returning, heldByCode, hooked, letGoPending;
         float returnT;
         Pose returnFrom;
 
@@ -121,7 +135,7 @@ namespace InnerFrame.CafeTerrace
         }
 
         void OnGrabbed(SelectEnterEventArgs _) => Began();
-        void OnReleased(SelectExitEventArgs _) => Ended();
+        void OnReleased(SelectExitEventArgs _) => Ended(byHand: true);
         // XRI can send a deactivate without the activate before it (selected while the trigger was down): the
         // listener keeps its own state, so an unmatched TriggerUp does nothing there
         void OnTriggerDown(ActivateEventArgs _) { if (Held && !Planted) TriggerDown?.Invoke(); }
@@ -130,11 +144,11 @@ namespace InnerFrame.CafeTerrace
         /// <summary>Takes hold of it without a hand, through the same path as a grab: for the checks, which then move
         /// it themselves. LetGo ends it.</summary>
         public void Take() { if (Held) return; heldByCode = true; Began(); }
-        public void LetGo() { if (!heldByCode) return; heldByCode = false; Ended(); }
+        public void LetGo() { if (!heldByCode) return; heldByCode = false; Ended(byHand: false); }
 
         void Began()
         {
-            returning = false;
+            returning = false; letGoPending = false;
             bool wasPlanted = Planted;
             Planted = false; AtRest = false;
             Solidity();
@@ -142,10 +156,31 @@ namespace InnerFrame.CafeTerrace
             if (wasPlanted) PulledUp?.Invoke(); else Taken?.Invoke();
         }
 
-        void Ended()
+        void Ended(bool byHand)
         {
             PlantAction?.Disable();
             if (planting || Planted) return;
+            // A hand that lets go is settled in LateUpdate, not here: the other hand taking it over reaches here too.
+            // XRI lets the first hand go (selectExited) and only then selects with the second, in one call
+            // (XRInteractionManager.ResolveExistingSelect, selectMode Single), so planting here would plant it for an
+            // instant on every swap of hands (scored, chimed) and pull it out again. Began clears it; until then it is Held
+            if (byHand) { letGoPending = true; return; }
+            LetGoNow();
+        }
+
+        void LateUpdate()
+        {
+            if (!letGoPending) return;
+            letGoPending = false;
+            if (!Held && !Planted) LetGoNow();   // Held without the pending let-go: no hand has taken it since
+        }
+
+        void LetGoNow()
+        {
+            // letting go plants it where it is, as A does (see the class summary). Nothing selects it now, so TryPlant
+            // cancels nothing
+            if (TryPlant()) return;
+            // refused (TryPlant raised PlantRefused): no ground to stand on, so back to where it stood
             returning = true; returnT = 0f;
             returnFrom = new Pose(transform.position, transform.rotation);
             Solidity();
@@ -153,7 +188,8 @@ namespace InnerFrame.CafeTerrace
 
         void Update() => Step(Time.deltaTime);
 
-        /// <summary>The way back to its rest, `dt` seconds on. Update calls it; the checks call it in edit mode.</summary>
+        /// <summary>The way back to its rest after a refused let-go, `dt` seconds on. Update calls it; the checks call it
+        /// in edit mode.</summary>
         public void Step(float dt)
         {
             if (!returning) return;
@@ -171,13 +207,19 @@ namespace InnerFrame.CafeTerrace
             CollidersAreTriggers = trigger;
         }
 
-        /// <summary>Plants the frame under where it is now. False only when there is no ground within reach below it;
-        /// then nothing changes. Where it is planted is never judged here.</summary>
+        /// <summary>Plants the frame under where it is now, at the heading it is held at. False when it is planted
+        /// already, or when there is no ground within reach below it: then nothing changes here but PlantRefused is
+        /// raised (the caller decides what follows). Where it is planted is never judged here.</summary>
         public bool TryPlant()
         {
             if (Planted) return false;
             float yaw = Yaw(transform.forward, transform.eulerAngles.y);
-            if (!StandPose(transform.position, yaw, out var pose)) return false;
+            if (!StandPose(transform.position, yaw, out var pose))
+            {
+                PlantsRefused++;
+                PlantRefused?.Invoke();
+                return false;
+            }
             planting = true;
             // let go first: XRI moves a held object every frame
             if (Grab.isSelected && Grab.interactionManager != null)

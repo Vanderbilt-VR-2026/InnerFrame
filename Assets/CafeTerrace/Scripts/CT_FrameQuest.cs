@@ -15,6 +15,8 @@ namespace InnerFrame.CafeTerrace
         Looked,        // C: in a hand, looked through at least once since it was taken, the trigger not held
         PlantedRight,  // D: planted where the painter stood
         PlantedWrong,  // E: planted somewhere else (not in a hand): what to do now, once Vincent's one line has gone
+        Refused,       // F: let go where it cannot stand (no ground within reach): it has gone back to its rest. E's text,
+                       //    for refusedHintSeconds, so the frame leaving the hand is never silent (see CT_FrameCarry)
     }
 
     /// <summary>
@@ -25,8 +27,11 @@ namespace InnerFrame.CafeTerrace
     ///
     /// THE HINT follows the frame and the hand, not the step (HintFor): one title, the goal, and one smaller line
     /// under it, the action, never more. While the trigger is held it says "Release to hear Vincent": his direction
-    /// comes only when the trigger is let go, and a visitor who is not told so may hold it for good. Not in a hand and
-    /// not planted, nothing shows; planted wrong, "Not quite here". Planted right (D), its line has a second clause
+    /// comes only when the trigger is let go, and a visitor who is not told so may hold it for good. From the first
+    /// moment in a hand (A) it also names how to plant it: letting go, or A (a let-go plants it, CT_FrameCarry). Not in a
+    /// hand and not planted, nothing shows, but for a few seconds after a let-go that was refused (F: nowhere to stand,
+    /// and it went back to its rest), which says "Not quite here" as a wrong plant does (E): before 2026-12-09 that
+    /// moment was silent, and on a headset it read as "it always falls back". Planted right (D), its line has a second clause
     /// naming Charlyne's Finish plate as the way to move on (LineMoveOn). Text only: a correct plant presses nothing and
     /// calls nothing of her exit, because her FinishVisit also turns his talker off for the rest of the visit, and his
     /// spoken directions are this mechanic's loop. It is the shared dialogue UI's hint (VG_DialogueUI.SetHint, called, not
@@ -49,9 +54,10 @@ namespace InnerFrame.CafeTerrace
     /// RestoreDismissed), VanGoghCaption unchanged; his words (subtitles) are not touched. Given back means placed
     /// again in front of the head (RestoreDismissed snaps his panel there), which is why it waits until the visitor
     /// has left the planted view: at the plant itself it would land on the opening. His later words come up in that
-    /// same place (a line does not move his panel while his caption has a hint), so after a let-go at the painter's
-    /// spot they lie over the lower part of the opening the next time he speaks there (measured; not worked around:
-    /// that is the shared UI's to change). A hint the visitor closed themselves is not given back by this.
+    /// same place (a line does not move his panel while his caption has a hint), so after the frame left the hand at
+    /// the painter's spot without the planted view (measured before 2026-12-09 for a let-go, which then sent it back)
+    /// they lie over the lower part of the opening the next time he speaks there (not worked around: that is the shared
+    /// UI's to change). A hint the visitor closed themselves is not given back by this.
     ///
     /// His lines go through CT_FrameVoice, the one channel he also gives his
     /// hints on, so a story line and a hint never overlap (VincentVoice.Speak for the clip, SpeechToProxy.Say to play it).
@@ -76,7 +82,12 @@ namespace InnerFrame.CafeTerrace
         public const string TitlePlanted = "Look through the frame";                                 // PLACEHOLDER
         public const string LineHoldToLook = "Hold the trigger to look through";                     // PLACEHOLDER
         public const string LineRelease = "Release to hear Vincent";                                 // PLACEHOLDER
-        public const string LinePlantOrPutDown = "Press {A} to plant it here · let go to put it down"; // PLACEHOLDER
+        // C. Letting go plants it (CT_FrameCarry), so the gesture people make comes first and A second. It was
+        // "Press {A} to plant it here · let go to put it down", where "put it down" named the let-go that then sent
+        // the frame back to its rest (until 2026-12-09)
+        public const string LinePlantOrPutDown = "Let go or press {A} to plant it here";            // PLACEHOLDER
+        // A. The first hint in a hand names the plant too, not only after the first look (C)
+        public const string LineLookOrPlant = LineHoldToLook + " · let go or press {A} to plant it"; // PLACEHOLDER
         public const string LinePullOut = "Grab the frame to pull it out";                           // PLACEHOLDER
         public const string TitleNotHere = "Not quite here";                                         // PLACEHOLDER
         public const string LineTryAgain = "Grab the frame and try again";                           // PLACEHOLDER
@@ -90,12 +101,13 @@ namespace InnerFrame.CafeTerrace
         public const string DialogueSettingsName = "CT_Dialogue_CafeTerrace";
 
         /// <summary>The hint for a frame `held` or `planted` (and if so, `plantedRight`), the trigger held (`looking`),
-        /// and whether it has been looked through since it was last taken.</summary>
-        public static CT_FrameHint HintFor(bool held, bool planted, bool plantedRight, bool looking, bool lookedSinceTaken)
+        /// whether it has been looked through since it was last taken, and whether a let-go was just `refused` (it went
+        /// back to its rest: there was nowhere to stand it).</summary>
+        public static CT_FrameHint HintFor(bool held, bool planted, bool plantedRight, bool looking, bool lookedSinceTaken, bool refused = false)
         {
             // planted wrong is not left blank: after Vincent's one line for it, a visitor who has stepped back has nothing else to go on
             if (planted) return plantedRight ? CT_FrameHint.PlantedRight : CT_FrameHint.PlantedWrong;
-            if (!held) return CT_FrameHint.None;
+            if (!held) return refused ? CT_FrameHint.Refused : CT_FrameHint.None;
             if (looking) return CT_FrameHint.Looking;
             return lookedSinceTaken ? CT_FrameHint.Looked : CT_FrameHint.ReadyToLook;
         }
@@ -105,11 +117,14 @@ namespace InnerFrame.CafeTerrace
         {
             switch (h)
             {
-                case CT_FrameHint.ReadyToLook: return (TitleFind, LineHoldToLook);
+                case CT_FrameHint.ReadyToLook: return (TitleFind, LineLookOrPlant);
                 case CT_FrameHint.Looking: return (TitleFind, LineRelease);
                 case CT_FrameHint.Looked: return (TitleFind, LinePlantOrPutDown);
                 case CT_FrameHint.PlantedRight: return (TitlePlanted, LinePlantedRightHint);
                 case CT_FrameHint.PlantedWrong: return (TitleNotHere, LineTryAgain);
+                // a refused let-go reuses E's words: "Not quite here" is what happened and "Grab the frame and try again"
+                // what to do (it is back beside Vincent). Not Vincent's LinePlantedWrong: "Pull it up" names nothing here
+                case CT_FrameHint.Refused: return (TitleNotHere, LineTryAgain);
                 default: return (null, null);
             }
         }
@@ -133,6 +148,8 @@ namespace InnerFrame.CafeTerrace
             s == CT_FrameStep.TakeTheFrame ? LineTake : s == CT_FrameStep.FindThePainting ? LineFind : LinePlantedRight;
 
         [Tooltip("Seconds after arriving before his first line.")] public float firstLineDelay = 2f;
+        [Tooltip("Seconds the hint says \"Not quite here\" after a let-go was refused (nowhere to stand it), unless it is taken again first.")]
+        public float refusedHintSeconds = 4f;
 
         public event Action<CT_FrameStep, float> StepEntered;
         public CT_FrameStep State { get; private set; }
@@ -168,7 +185,7 @@ namespace InnerFrame.CafeTerrace
         RectTransform plate;
         readonly Vector3[] corners = new Vector3[4];
         string pending;
-        float pendingAt, nextFind;
+        float pendingAt, nextFind, refusedUntil = float.NegativeInfinity;
         Coroutine speaking;
 
         /// <summary>The frame to watch, who speaks and the channel he speaks on (null: straight to him, as before
@@ -184,7 +201,8 @@ namespace InnerFrame.CafeTerrace
             frame.LookStarted += Looked;
             frame.Carry.Taken += NewCarry;
             frame.Carry.PulledUp += NewCarry;
-            Clock = 0f; nextFind = 0f;
+            frame.Carry.PlantRefused += Refused;
+            Clock = 0f; nextFind = 0f; refusedUntil = float.NegativeInfinity;
             LookedSinceTaken = false;
             Enter(CT_FrameStep.TakeTheFrame);
             pendingAt = firstLineDelay;
@@ -198,12 +216,18 @@ namespace InnerFrame.CafeTerrace
             frame.LookStarted -= Looked;
             frame.Carry.Taken -= NewCarry;
             frame.Carry.PulledUp -= NewCarry;
+            frame.Carry.PlantRefused -= Refused;
         }
 
         void OnDestroy() => Unbind();
 
         void Looked() => LookedSinceTaken = true;
-        void NewCarry() => LookedSinceTaken = false;
+        void NewCarry() { LookedSinceTaken = false; refusedUntil = float.NegativeInfinity; }
+        // only a let-go that was refused (the frame leaves the hand for its rest) has to be told: refused from A, the
+        // frame stays in the hand and its own hint stays (F's "Grab the frame and try again" would not fit there)
+        void Refused() { if (!frame.Carry.Held) refusedUntil = Clock + refusedHintSeconds; }
+        /// <summary>A let-go was refused within the last refusedHintSeconds and the frame has not been taken since (F).</summary>
+        public bool ShowingRefusal => Clock < refusedUntil;
 
         void Update() { if (AutoStep) Step(Time.deltaTime); }
 
@@ -254,7 +278,7 @@ namespace InnerFrame.CafeTerrace
         /// <summary>The hint for the frame as it is now; given to the UI only when it changes (or `force`).</summary>
         void ShowHint(bool force)
         {
-            var h = HintFor(frame.Carry.Held, frame.Carry.Planted, frame.PlantedCorrect, frame.Looking, LookedSinceTaken);
+            var h = HintFor(frame.Carry.Held, frame.Carry.Planted, frame.PlantedCorrect, frame.Looking, LookedSinceTaken, ShowingRefusal);
             if (h == Hint && !force) return;
             Hint = h;
             (HintTitle, HintLine) = TextFor(h);
@@ -323,7 +347,7 @@ namespace InnerFrame.CafeTerrace
             else Debug.LogWarning($"[CT] No Resources/{DialogueSettingsName}: the frame's hint uses the shared UI's own settings.", this);
             ui.autoStep = Application.isPlaying;
             ui.FollowHead = false;   // placed beside the frame by PlaceHint, not once in front of the head
-            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineHoldToLook, LineRelease, LinePlantOrPutDown, LinePlantedRightHint, LineTryAgain });
+            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineLookOrPlant, LineRelease, LinePlantOrPutDown, LinePlantedRightHint, LineTryAgain });
             return ui;
         }
 

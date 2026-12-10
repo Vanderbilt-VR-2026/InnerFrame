@@ -307,28 +307,32 @@ namespace InnerFrame.CafeTerrace
                 return ok;
             }
 
-            // 1. a metre down his heading: wrong. His one line, E on the plate, and NO ghost
-            bool p1 = Plant(r.spot + ahead * 1.0f * m, 0f);
-            Check(p1 && !w.PlantedCorrect && w.Distance > w.foundRadius && quest.Hint == CT_FrameHint.PlantedWrong &&
-                  Plate() == (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineWalkOn) && quest.LastLine == CT_FrameQuest.LinePlantedWrong,
-                r.at + $"A METRE DOWN HIS HEADING: wrong, \"{Plate().Item1}\" / \"{Plate().Item2}\"; his line \"{quest.LastLine}\" ({w.Distance:F2} m)");
-            Check(quest.WrongPlants == 1 && quest.Ghost == null && UnityEngine.Object.FindAnyObjectByType<CT_FrameGhost>() == null,
-                r.at + $"THE FIRST WRONG PLANT: NO GHOST (wrong plants {quest.WrongPlants})");
+            // 1. 1.6 m down his heading (outside PlantRadius, 1 m; it was 1.0 m when the region was 0.45): wrong. Since
+            // 2026-12-10 the golden ghost comes at the FIRST wrong plant (GhostAfterMisses 1; it was 2, and this row said
+            // "THE FIRST WRONG PLANT: NO GHOST"), with his line for it, and the plate names the outline and the way
+            bool p1 = Plant(r.spot + ahead * 1.6f * m, 0f);
+            var ghost = quest.Ghost;
+            Check(p1 && !w.PlantedCorrect && w.Distance > CT_PerspectiveFrame.PlantRadius && quest.Hint == CT_FrameHint.PlantedWrong &&
+                  Plate().Item1 == CT_FrameQuest.TitleWrong && Plate().Item2 == CT_FrameQuest.LineGoldenOutline + " · Go back, a step or two" && quest.LastLine == CT_FrameQuest.LineGhost + " Go back, a step or two.",
+                r.at + $"1.6 M DOWN HIS HEADING: wrong, \"{Plate().Item1}\" / \"{Plate().Item2}\"; his line \"{quest.LastLine}\" ({w.Distance:F2} m)");
+            Check(quest.WrongPlants == 1 && ghost != null && ghost.isActiveAndEnabled && UnityEngine.Object.FindObjectsByType<CT_FrameGhost>(FindObjectsSortMode.None).Length == 1,
+                r.at + $"THE FIRST WRONG PLANT: THE GOLDEN GHOST (GhostAfterMisses {CT_FrameQuest.GhostAfterMisses}; wrong plants {quest.WrongPlants})");
+            if (ghost == null) return;
             // a let-go refused (no ground below): not a plant, not counted
             carry.Take(); r.Tick(0.2f);
             carry.transform.position = r.spot + Vector3.up * 12f * m; carry.LetGo();
             r.Tick(2f, () => carry.AtRest);
-            Check(!carry.Planted && carry.PlantsRefused >= 1 && quest.WrongPlants == 1 && quest.Ghost == null,
-                r.at + $"a let-go refused (no ground within reach) is not a wrong plant: still {quest.WrongPlants}, no ghost");
+            Check(!carry.Planted && carry.PlantsRefused >= 1 && quest.WrongPlants == 1 && quest.Ghost == ghost,
+                r.at + $"a let-go refused (no ground within reach) is not a wrong plant: still {quest.WrongPlants}, the one ghost");
 
-            // 2. a metre to the right, turned 40: the second wrong plant. The ghost, his line for it, and the plate names it
-            bool p2 = Plant(r.spot + right * 1.0f * m, 40f);
-            var ghost = quest.Ghost;
-            Check(p2 && !w.PlantedCorrect && quest.WrongPlants == 2 && ghost != null && ghost.isActiveAndEnabled && quest.LastLine == CT_FrameQuest.LineGhost
-                  && UnityEngine.Object.FindObjectsByType<CT_FrameGhost>(FindObjectsSortMode.None).Length == 1,
-                r.at + $"THE SECOND WRONG PLANT: THE GOLDEN GHOST, and Vincent's one line points at it (\"{quest.LastLine}\"; wrong plants {quest.WrongPlants})");
-            if (ghost == null) return;
-            Check(Plate() == (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineGoldenOutline), r.at + $"and the plate (E) names the outline: \"{Plate().Item1}\" / \"{Plate().Item2}\"");
+            // 2. 1.6 m to the right (it was 1.0), turned 40: the second wrong plant. The same one ghost; his line is the wrong
+            // plant's (it was LineGhost here, when the ghost came at the second); the plate names the outline and the way
+            bool p2 = Plant(r.spot + right * 1.6f * m, 40f);
+            Check(p2 && !w.PlantedCorrect && quest.WrongPlants == 2 && quest.Ghost == ghost && ghost.isActiveAndEnabled && quest.LastLine == string.Format(CT_FrameQuest.LinePlantedWrongWay, "Go left, a step or two")
+                  && Plate().Item2.EndsWith("Go left, a step or two") && UnityEngine.Object.FindObjectsByType<CT_FrameGhost>(FindObjectsSortMode.None).Length == 1,
+                r.at + $"THE SECOND WRONG PLANT: the one ghost stays; his correction and the plate name the same way (\"{quest.LastLine}\"; wrong plants {quest.WrongPlants})");
+            Check(Plate().Item1 == CT_FrameQuest.TitleWrong && Plate().Item2 == CT_FrameQuest.LineGoldenOutline + " · Go left, a step or two",
+                r.at + $"and the plate (E) names the outline and the way, from the face: \"{Plate().Item1}\" / \"{Plate().Item2}\"");
             carry.Take(); r.Hold(r.spot + right * 1.0f * m, 0f, 0.3f);
             Check(quest.Hint == CT_FrameHint.ReadyToLook && Plate() == (CT_FrameQuest.TitleFind, CT_FrameQuest.LineGoldenOutline),
                 r.at + $"taken again (A), the ghost standing: \"{Plate().Item1}\" / \"{Plate().Item2}\"");
@@ -336,7 +340,7 @@ namespace InnerFrame.CafeTerrace
 
             // 3. a third wrong plant: his line for a wrong plant again, the same one ghost
             bool p3 = Plant(r.spot - ahead * 1.5f * m, 0f);
-            Check(p3 && !w.PlantedCorrect && quest.WrongPlants == 3 && quest.LastLine == CT_FrameQuest.LinePlantedWrong && quest.Ghost == ghost && ghost.isActiveAndEnabled
+            Check(p3 && !w.PlantedCorrect && quest.WrongPlants == 3 && quest.LastLine == string.Format(CT_FrameQuest.LinePlantedWrongWay, "Go forward, a step or two") && quest.Ghost == ghost && ghost.isActiveAndEnabled
                   && UnityEngine.Object.FindObjectsByType<CT_FrameGhost>(FindObjectsSortMode.None).Length == 1,
                 r.at + $"ONCE SHOWN IT STAYS: a third wrong plant keeps the one ghost, and his line is the wrong plant's again ({quest.WrongPlants} wrong plants)");
 

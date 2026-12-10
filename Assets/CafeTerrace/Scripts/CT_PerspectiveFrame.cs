@@ -54,6 +54,11 @@ namespace InnerFrame.CafeTerrace
     /// scored right then SETTLES (CT_FrameCarry.SettleTo) over settleSeconds to the found pose, FoundPose: on the ground
     /// FoundAhead in front of his spot along his heading, facing his way, so looking through it always gives the view
     /// the painting was made from. A wrong plant stands at the heading it was held at, as before.
+    ///
+    /// THE MAGNET (2026-12-10, Cici on a headset: "朝向完全不重要,位置差不多就行,松手之后就到正确的地方"): a plant is right
+    /// when the head is within PlantRadius (1 m) of his spot OR the FRAME lands within PlantRadius of the found pose, at any
+    /// heading, and the settle is the Bedroom mirror's 0.25 s glide onto the found pose. One mover still: the same
+    /// SettleTo. A plant outside both stays where it was put, at the heading it was held at (Fix A).
     /// </summary>
     [RequireComponent(typeof(CT_FrameCarry))]
     public class CT_PerspectiveFrame : MonoBehaviour
@@ -67,8 +72,14 @@ namespace InnerFrame.CafeTerrace
         public float foundRadius = 0.45f;
         [Tooltip("The frame within this of the painter's heading, the picture is at full strength while held (feel only: since 2026-12-10 the heading decides nothing).")]
         public float foundYawDegrees = 12f;
-        [Tooltip("Seconds a right plant takes to settle to the found pose: long enough to read as the frame settling, not snapping.")]
-        public float settleSeconds = 0.7f;
+        [Tooltip("Seconds a right plant takes to glide to the found pose: the Bedroom mirror's glide (MirrorScene.GlideSeconds), so it reads as seating itself. It was 0.7 until 2026-12-10.")]
+        public float settleSeconds = 0.25f;
+        /// <summary>THE PLANT'S REGION (2026-12-10, Cici: 位置差不多就行): a plant is right when the visitor's head is within
+        /// this of his spot, or the frame lands within this of the found pose, player metres on the ground. It was the
+        /// head within foundRadius (0.45, serialized in CT_PerspectiveFrame.prefab), which still decides Found while the
+        /// frame is held (the picture, the chime). A const, not a field: a new field would only be read from the prefab
+        /// once someone saves it, and the prefab is not rebuilt for this.</summary>
+        public const float PlantRadius = 1.0f;
         /// <summary>Player metres from his spot to the frame, along his heading, in the found pose (where the frame stands in
         /// front of a visitor's eyes on his spot: the checks' right plants, and the golden ghost).</summary>
         public const float FoundAhead = 0.45f;
@@ -356,13 +367,17 @@ namespace InnerFrame.CafeTerrace
         bool InFoundPlace(bool keep) =>
             Distance <= foundRadius + (keep ? leaveMargin : 0f) && HeadYawError <= foundYawDegrees + (keep ? leaveYawMargin : 0f);
 
-        void OnPlanted(Pose _)
+        void OnPlanted(Pose plantedAt)
         {
             bool held = State == CT_FrameState.Found;   // what the visitor was shown a moment ago decides
             float shown = OverlayAlpha;
             EndLook(false);
             Measure();
-            PlantedCorrect = held || WithinTolerance;
+            // THE MAGNET (2026-12-10, Cici: "一定范围都能上去"): the frame put down near the found pose is right too,
+            // wherever the visitor's head is. The settle below then glides it onto the found pose
+            bool hasFound = FoundPose(out var settled);
+            PlantedNearFoundPose = hasFound && FlatMetres(plantedAt.position - settled.position) <= PlantRadius;
+            PlantedCorrect = held || WithinTolerance || Distance <= PlantRadius || PlantedNearFoundPose;
             farthestFrontDistance = CurrentHead && overlay ? FrontDistance() : 0f;
             pictureHold = 0f;
             State = CT_FrameState.Planted;
@@ -372,11 +387,16 @@ namespace InnerFrame.CafeTerrace
             if (PlantedCorrect)
             {
                 Ring(CT_ChimeKind.Plant);   // the one chime for the planted frame
-                if (FoundPose(out var settled)) Carry.SettleTo(settled, settleSeconds, Target.position);
+                if (hasFound) Carry.SettleTo(settled, settleSeconds, Target.position);
                 OnPlantedCorrect.Invoke();
             }
             else OnPlantedWrong.Invoke();
         }
+
+        /// <summary>The last plant stood within PlantRadius of the found pose (the magnet), whatever its score said otherwise.</summary>
+        public bool PlantedNearFoundPose { get; private set; }
+
+        float FlatMetres(Vector3 v) => new Vector2(v.x, v.z).magnitude / metresToWorld;
 
         /// <summary>The found pose: the frame upright on the ground FoundAhead in front of his spot along his heading, facing
         /// his way (CT_FrameCarry.StandPose). False before Bind, or with no ground there.</summary>

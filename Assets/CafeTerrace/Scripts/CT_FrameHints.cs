@@ -94,7 +94,9 @@ namespace InnerFrame.CafeTerrace
             var head = frame.CurrentHead;
             if (head == null || !frame.Bound) return CT_HintKind.Almost;   // nothing to measure from: say nothing wrong
             spot = SpotFromHead(head.position, HeadYaw(head), frame.Target.position, frame.MetresToWorld);
-            return Classify(spot, frame.WithinTolerance, frame.TurnBy, frame.foundRadius, frame.foundYawDegrees);
+            // 2026-12-10: the frame's heading decides nothing (CT_PerspectiveFrame, THE MAGNET), so no "turn it" hint: a
+            // tolerance of 180 degrees never asks for a turn. Classify itself is unchanged
+            return Classify(spot, frame.WithinTolerance, frame.TurnBy, frame.foundRadius, 180f);
         }
     }
 }

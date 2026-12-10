@@ -202,6 +202,8 @@ namespace InnerFrame.CafeTerrace
                 InScene(0.8f, 0.9f);          // the scale it had before #237: nothing may be baked
                 PlantedHeading(null, null);
                 PlantedHeading(0.8f, 0.9f);
+                Magnet(null, null);
+                Magnet(0.8f, 0.9f);
                 ParchmentPrefab();
                 ParchmentInScene(null, null);
                 ParchmentInScene(0.8f, 0.9f);
@@ -386,6 +388,86 @@ namespace InnerFrame.CafeTerrace
             Check(plants == 10 && scoredRight == plants, at + $"on his spot every heading plants right: {scoredRight} right of {plants}");
         }
 
+        /// <summary>
+        /// THE MAGNET (2026-12-10): the visitor's head 1.6 m to the side of his spot, outside PlantRadius (1 m), so only the
+        /// frame's own place can make a plant right. Planted 0.9 m from the found pose, turned 40 degrees off his heading
+        /// (let go) or held backwards, 180 degrees (A): right, and it glides onto the found pose (place and heading) in
+        /// settleSeconds. Planted 1.1 m from it: wrong, and it stays where it was put at the heading it was held at
+        /// (Fix A: a wrong plant is never moved).
+        /// </summary>
+        static void Magnet(float? rigScale, float? worldScale)
+        {
+            var cafe = OpenCafe(rigScale, worldScale);
+            if (cafe == null) return;
+            float m = cafe.layout.rigScale;
+            string at = $"[rigScale {m}, worldScale {cafe.layout.worldScale}] MAGNET: ";
+            var boot = new GameObject(nameof(CT_FrameBootstrap)).AddComponent<CT_FrameBootstrap>();
+            var carry = boot.Spawn(cafe);
+            Check(carry != null && boot.Window != null, at + "the bootstrap stands the frame");
+            if (carry == null || boot.Window == null) return;
+            var w = boot.Window; w.AutoStep = false;
+            if (boot.Quest != null) boot.Quest.AutoStep = false;
+            var head = new GameObject("CT_CheckHead").transform; w.Head = head;
+            Quaternion heading = cafe.PainterPose.rotation;
+            float hisYaw = heading.eulerAngles.y;
+            head.SetPositionAndRotation(cafe.PainterPose.position + heading * Vector3.right * 1.6f * m + Vector3.up * 1.6f * m, heading);
+            Check(w.FoundPose(out var found), at + "there is a found pose");
+            float Yaw() => CT_FrameCarry.Yaw(carry.transform.forward, 0f);
+            // in a hand, its origin `aside` player metres to the side of the found pose, turned `turned` degrees off his heading
+            void HoldBeside(float aside, float turned)
+            {
+                carry.transform.SetPositionAndRotation(found.position + heading * Vector3.right * aside * m + Vector3.up * 0.3f * m, heading * Quaternion.Euler(10f, turned, 4f));
+                for (int k = 0; k < 30; k++) w.Step(1f / 60f);
+            }
+            // WHICH WAY TO GO, before any plant (a right plant resolves the task, and then no way is given). His spot is
+            // 1.6 m to the head's left while it faces his heading, and to its right once it turns round: the plate's line
+            // says so, from the face, not the world
+            var quest = boot.Quest;
+            Check(CT_FrameQuest.Way(new Vector2(-1.6f, 0.2f)) == "Go left, a step or two" && CT_FrameQuest.Way(new Vector2(0.3f, 3f)) == "Go forward, a few steps"
+                  && CT_FrameQuest.Way(new Vector2(0f, -6f)) == "Go back, further" && CT_FrameQuest.Way(new Vector2(0.6f, 0.6f)) == null,
+                at + $"WAY: left 1.6 \"{CT_FrameQuest.Way(new Vector2(-1.6f, 0.2f))}\", ahead 3 \"{CT_FrameQuest.Way(new Vector2(0.3f, 3f))}\", behind 6 \"{CT_FrameQuest.Way(new Vector2(0f, -6f))}\", 0.85 m away nothing");
+            if (quest != null)
+            {
+                carry.Take(); HoldBeside(0f, 0f);
+                for (int k = 0; k < 10; k++) quest.Step(1f / 60f);
+                string facing = quest.HintLine;
+                head.rotation = heading * Quaternion.Euler(0f, 180f, 0f);
+                for (int k = 0; k < 10; k++) quest.Step(1f / 60f);
+                string turnedRound = quest.HintLine;
+                head.rotation = heading;
+                Check(facing != null && facing.EndsWith(" · Go left, a step or two") && turnedRound != null && turnedRound.EndsWith(" · Go right, a step or two") && !quest.Resolved,
+                    at + $"WAY on the plate, frame in a hand, his spot 1.6 m away: facing his way \"{facing}\"; turned round \"{turnedRound}\"");
+            }
+            else Skip(at + "WAY on the plate: no quest");
+            int glide = Mathf.CeilToInt((w.settleSeconds + 0.1f) * 60f);
+            bool Plant(bool withA) { if (withA) return carry.TryPlant(); carry.LetGo(); return carry.Planted; }
+            foreach (bool byA in new[] { false, true })
+            {
+                string how = byA ? "planted with A" : "the grip let go";
+                float turned = byA ? 180f : 40f;
+                const float R = CT_PerspectiveFrame.PlantRadius;
+                // inside
+                carry.Take(); HoldBeside(R - 0.1f, turned);
+                bool outOfDisc = w.Distance > R && w.State != CT_FrameState.Found;
+                bool planted = Plant(byA);
+                bool right = planted && w.PlantedCorrect && w.PlantedNearFoundPose, gliding = carry.Settling;
+                for (int k = 0; k < glide; k++) carry.Step(1f / 60f);
+                float off = Flat(carry.transform.position - found.position) / m, offYaw = Mathf.Abs(Mathf.DeltaAngle(Yaw(), hisYaw));
+                Check(outOfDisc && right && gliding && !carry.Settling && off < 0.002f && offYaw < 0.5f,
+                    at + $"head {w.Distance:F2} player m from his spot, frame {R - 0.1f:F2} m beside the found pose turned {turned} degrees, {how}: right (near {w.PlantedNearFoundPose}), it glides ({gliding}) and after {w.settleSeconds} s stands on the found pose ({off * 1000f:F1} mm, {offYaw:F2} degrees off)");
+                // outside
+                carry.Take(); HoldBeside(R + 0.1f, turned);
+                float heldYaw = Yaw();
+                planted = Plant(byA);
+                Vector3 where = carry.transform.position;
+                bool wrong = planted && !w.PlantedCorrect && !w.PlantedNearFoundPose && !carry.Settling;
+                for (int k = 0; k < glide; k++) carry.Step(1f / 60f);
+                float moved = (carry.transform.position - where).magnitude / m, turnedBy = Mathf.Abs(Mathf.DeltaAngle(Yaw(), heldYaw));
+                Check(wrong && carry.Planted && !carry.Returning && moved < 1e-4f && turnedBy < 1f,
+                    at + $"frame {R + 0.1f:F2} m beside the found pose, head {w.Distance:F2} m from his spot, {how}: wrong, and it stays where it was put at the held heading (moved {moved * 1000f:F2} mm, {turnedBy:F2} degrees off the held heading)");
+            }
+        }
+
         static void InScene(float? rigScale, float? worldScale)
         {
             var cafe = OpenCafe(rigScale, worldScale);
@@ -457,7 +539,10 @@ namespace InnerFrame.CafeTerrace
             Check(!w.Looking && w.OverlayAlpha == 0f && !w.overlay.enabled, at + "planting ends the look: no picture");
             Check(Mathf.Abs(carry.plantAnchor.position.y) < 0.02f * m && Vector3.Angle(carry.transform.up, Vector3.up) < 0.1f, at + "planted, it stands upright with its spikes on the ground");
             for (int k = 0; k < 5; k++) quest.Step(1f / 60f);
-            Check(quest.State == CT_FrameStep.FindThePainting && quest.LastLine == CT_FrameQuest.LinePlantedWrong, at + "the steps stay where they are; Vincent has one line for it");
+            // 2026-12-10: it was LastLine == LinePlantedWrong. The ghost now comes at the first wrong plant, and his line
+            // names the way, from the face (his spot 2.5 m ahead)
+            Check(quest.State == CT_FrameStep.FindThePainting && quest.LastLine == CT_FrameQuest.LineGhost + " Go forward, a few steps." && quest.Ghost != null,
+                at + $"the steps stay where they are; Vincent has one line for it, with the way: \"{quest.LastLine}\"");
 
             carry.Take();
             Press();
@@ -620,7 +705,7 @@ namespace InnerFrame.CafeTerrace
             Check(w.ChimeCount == chimes0 + 3 && w.LastChime == CT_ChimeKind.Plant, at + "a second after arriving, the plant has its own chime: two moments, two chimes" + Seen());
             Release();
             carry.Take();
-            Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
+            Hold(spot + heading * Vector3.forward * 1.6f * m, 0f);   // 1.6 m: 1.0 was wrong until PlantRadius (1 m), 2026-12-10
             planted = carry.TryPlant();
             Stand(spot, hisYaw);
             Check(planted && !w.PlantedCorrect && !w.ViewingPlanted && !w.overlay.enabled && w.OverlayAlpha == 0f && w.EdgeStrength == 0f && w.ChimeCount == chimes0 + 3,
@@ -717,7 +802,7 @@ namespace InnerFrame.CafeTerrace
             Check(new[] { false, true }.All(held => new[] { false, true }.All(look => new[] { false, true }.All(seen => CT_FrameQuest.HintFor(held, true, false, look, seen) == CT_FrameHint.PlantedWrong)))
                   && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineWalkOn),
                 at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleWrong}\" / \"{CT_FrameQuest.LineWalkOn}\"");
-            carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
+            carry.Take(); Hold(spot + heading * Vector3.forward * 1.6f * m, 0f);   // 1.6 m: 1.0 was wrong until PlantRadius (1 m), 2026-12-10
             Check(carry.TryPlant() && !w.PlantedCorrect, at + "planted a metre too far, for the hint");
             ExpectHint(CT_FrameHint.PlantedWrong, "E. NOT IN A HAND, PLANTED WRONG: not left blank");
             Stand(spot, hisYaw);
@@ -840,7 +925,7 @@ namespace InnerFrame.CafeTerrace
             Stand(away, hisYaw);
             back = Back();
             Check(!w.ViewingPlanted && back <= 1f, at + $"stepped off the spot, no longer looking through it: his hint is back within a second ({back:F2} s)");
-            carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
+            carry.Take(); Hold(spot + heading * Vector3.forward * 1.6f * m, 0f);   // 1.6 m: 1.0 was wrong until PlantRadius (1 m), 2026-12-10
             planted = carry.TryPlant();
             back = Back();
             Check(planted && !w.PlantedCorrect && back <= 1f && quest.Hint == CT_FrameHint.PlantedWrong, at + $"planted wrong (E), nothing to look through: his hint is back within a second ({back:F2} s)");

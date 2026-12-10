@@ -22,10 +22,11 @@ namespace InnerFrame.CafeTerrace
     /// Menu: Tools > InnerFrame > Cafe Terrace > Run all checks. Batch:
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_Checks.RunAll [-ctLogDir &lt;dir&gt;]
     /// Logs: Logs/CT_checks/ (or -ctLogDir). Nothing here enters Play mode, and the summary says so: the frame in Play mode,
-    /// through XRI's own interactor, is CT_FramePlayCheck, a batch run of its own (it quits the editor), and the coffee
-    /// through it is CT_CoffeePlayCheck, another:
+    /// through XRI's own interactor, is CT_FramePlayCheck, a batch run of its own (it quits the editor), the coffee
+    /// through it is CT_CoffeePlayCheck, another, and the exit card's two buttons and their guard CT_CardPlayCheck:
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_FramePlayCheck.RunBatch [-ctLogDir &lt;dir&gt;]
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_CoffeePlayCheck.RunBatch [-ctLogDir &lt;dir&gt;]
+    ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_CardPlayCheck.RunBatch [-ctLogDir &lt;dir&gt;]
     /// </summary>
     public static class CT_Checks
     {
@@ -61,7 +62,7 @@ namespace InnerFrame.CafeTerrace
                 string path = Path.Combine(dir, file);
                 if (File.Exists(path)) skips.AddRange(File.ReadLines(path).Where(l => l.StartsWith("SKIP")).Select(l => $"{file}: {l.Substring(4).Trim()}"));
             }
-            skips.Add("Play mode: nothing here enters Play mode, so the trigger and the Café's other Play-mode paths are not exercised; the frame's grab, let-go, A and refused let-go through XRI are CT_FramePlayCheck.RunBatch, and the cup's grab, drink, let-go, hand swap and the card while it is held CT_CoffeePlayCheck.RunBatch, separate batch runs");
+            skips.Add("Play mode: nothing here enters Play mode, so the trigger and the Café's other Play-mode paths are not exercised; the frame's grab, let-go, A and refused let-go through XRI are CT_FramePlayCheck.RunBatch, the cup's grab, drink, let-go, hand swap and the card while it is held CT_CoffeePlayCheck.RunBatch, and the exit card's two buttons and what still blocks them CT_CardPlayCheck.RunBatch, separate batch runs");
             foreach (var sk in skips) lines.Add($"[CT Checks] SKIP (not a pass): {sk}");
             lines.Add($"[CT Checks] {(failed ? "FAIL: at least one check failed" : $"PASS: every check that ran passed; {skips.Count} skipped (not a pass, listed above)")}");
             foreach (var l in lines) Debug.Log(l);

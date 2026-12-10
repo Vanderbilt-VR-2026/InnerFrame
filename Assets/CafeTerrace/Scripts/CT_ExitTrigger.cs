@@ -150,7 +150,9 @@ namespace InnerFrame.CafeTerrace
                 onward ? "Shall we walk a little farther into the night?" : "Ready to return to the Gallery?", answers);
             Flow.card.Picked += answer =>
             {
-                if (Flow.CardOpen && !PlayerMenu.MenuOpen && !SceneFader.IsFading)
+                // BlocksSceneInput, not MenuOpen: MenuOpen also counts a controller ray resting on any panel, and the ray
+                // that presses a button always rests on the card's own panel (VG_ChoiceCard), so every press was dropped.
+                if (Flow.CardOpen && !PlayerMenu.BlocksSceneInput && !SceneFader.IsFading)
                     Flow.Pick(onward ? answer : 1);
             };
             return false;   // a written invitation; no voice service needed

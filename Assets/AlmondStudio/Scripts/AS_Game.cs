@@ -161,7 +161,7 @@ namespace InnerFrame.AlmondStudio
                 case AS_State.Paint:
                     brushWasHeld = BrushInUse;
                     halfwaySaid = false;
-                    Say(blossoms != null ? layout.lineSweep : layout.linePaint);
+                    if (!BrushFollowing) Say(blossoms != null ? layout.lineSweep : layout.linePaint);   // how to paint: not to someone watching
                     Hint(PaintHint);
                     guides.Show(true);
                     break;

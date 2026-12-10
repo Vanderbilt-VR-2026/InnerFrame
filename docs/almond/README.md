@@ -145,7 +145,7 @@ joins `InnerFrame_AlmondStudio` by itself and spawns your avatar. What the studi
   `BeamEnd`); everyone else's copy follows it, shows that beam, and can't be taken meanwhile (`AS_Game.FollowBrush`).
   If two players take it at the same moment, the lower player number keeps it. Let go, it goes back to the sill on
   every headset, and anyone can take it up and paint on. While another player has it, it doesn't glow for you and
-  Vincent doesn't ask you to take it.
+  Vincent doesn't ask you to take it or tell you how to paint.
 - **Leaving** is each player's own. Someone who goes back to the Gallery early sees the tree bloom for their last look
   (`AS_Game.Leave`); those still painting don't, and the brush returns to the sill for them.
 

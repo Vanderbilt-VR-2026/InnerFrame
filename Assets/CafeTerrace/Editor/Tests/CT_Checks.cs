@@ -22,14 +22,17 @@ namespace InnerFrame.CafeTerrace
     /// Menu: Tools > InnerFrame > Cafe Terrace > Run all checks. Batch:
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_Checks.RunAll [-ctLogDir &lt;dir&gt;]
     /// Logs: Logs/CT_checks/ (or -ctLogDir). Nothing here enters Play mode, and the summary says so: the frame in Play mode,
-    /// through XRI's own interactor, is CT_FramePlayCheck, a batch run of its own (it quits the editor):
+    /// through XRI's own interactor, is CT_FramePlayCheck, a batch run of its own (it quits the editor), and the coffee
+    /// through it is CT_CoffeePlayCheck, another:
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_FramePlayCheck.RunBatch [-ctLogDir &lt;dir&gt;]
+    ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_CoffeePlayCheck.RunBatch [-ctLogDir &lt;dir&gt;]
     /// </summary>
     public static class CT_Checks
     {
         static readonly (string name, string file, Func<string, int> run)[] EditMode =
         {
             ("the perspective frame", "CT_framecheck.log", CT_FrameCheck.Run),
+            ("the coffee", "CT_coffeecheck.log", CT_CoffeeCheck.Run),
         };
 
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Run all checks")]
@@ -58,7 +61,7 @@ namespace InnerFrame.CafeTerrace
                 string path = Path.Combine(dir, file);
                 if (File.Exists(path)) skips.AddRange(File.ReadLines(path).Where(l => l.StartsWith("SKIP")).Select(l => $"{file}: {l.Substring(4).Trim()}"));
             }
-            skips.Add("Play mode: nothing here enters Play mode, so the trigger and the Café's other Play-mode paths are not exercised; the frame's grab, let-go, A and refused let-go through XRI are CT_FramePlayCheck.RunBatch, a separate batch run");
+            skips.Add("Play mode: nothing here enters Play mode, so the trigger and the Café's other Play-mode paths are not exercised; the frame's grab, let-go, A and refused let-go through XRI are CT_FramePlayCheck.RunBatch, and the cup's grab, drink, let-go, hand swap and the card while it is held CT_CoffeePlayCheck.RunBatch, separate batch runs");
             foreach (var sk in skips) lines.Add($"[CT Checks] SKIP (not a pass): {sk}");
             lines.Add($"[CT Checks] {(failed ? "FAIL: at least one check failed" : $"PASS: every check that ran passed; {skips.Count} skipped (not a pass, listed above)")}");
             foreach (var l in lines) Debug.Log(l);
@@ -80,8 +83,8 @@ namespace InnerFrame.CafeTerrace
     public static class CT_FrameCheck
     {
         /// <summary>The branches on which "no shared file modified" is asked: the ones that must not touch them (the
-        /// frame's own, and the let-go fix after it was merged).</summary>
-        public static readonly string[] Branches = { "feat/cafe-perspective-frame", "fix/cafe-frame-letgo-plants" };
+        /// frame's own, the let-go fix after it was merged, and the coffee ending stacked on that fix).</summary>
+        public static readonly string[] Branches = { "feat/cafe-perspective-frame", "fix/cafe-frame-letgo-plants", "feat/cafe-coffee-ending" };
         static readonly string[] Shared = { "CT_Layout.asset", "CT_Bootstrap.cs", "CT_ExitTrigger.cs", "CafeTerrace.unity" };
         const float Mm = 0.001f;
 
@@ -147,7 +150,8 @@ namespace InnerFrame.CafeTerrace
         /// <summary>The hint texts before commit 13, but D, which gains the way on (Charlyne's Finish plate) after its own
         /// line; and since the let-go fix (2026-12-09) A, which names the plant too (LineLookOrPlant, was LineHoldToLook
         /// alone), C, whose text now leads with letting go (the same constant, new words), and F, new: a refused let-go
-        /// says E's words.</summary>
+        /// says E's words. Since the coffee ending (2026-12-09) G, new: a Finish that waits for the coffee (CT_Coffee) is
+        /// answered on the plate; its title by why (CT_FrameQuest.TextFor with the wait; CT_CoffeeCheck).</summary>
         static readonly Dictionary<CT_FrameHint, (string, string)> HintTexts = new Dictionary<CT_FrameHint, (string, string)>
         {
             [CT_FrameHint.None] = (null, null),
@@ -157,6 +161,7 @@ namespace InnerFrame.CafeTerrace
             [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitlePlanted, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
             [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
             [CT_FrameHint.Refused] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
+            [CT_FrameHint.FinishWaits] = (CT_FrameQuest.TitleCupFirst, CT_FrameQuest.LineThenHeAsks),
         };
 
         /// <summary>Commit 13: the way on is in state D only, and no other state changed (but for the let-go fix's A, C and F).</summary>
@@ -165,7 +170,7 @@ namespace InnerFrame.CafeTerrace
             var all = (CT_FrameHint[])Enum.GetValues(typeof(CT_FrameHint));
             var changed = all.Where(h => !HintTexts.ContainsKey(h) || CT_FrameQuest.TextFor(h) != HintTexts[h]).ToArray();
             Check(all.Length == HintTexts.Count && changed.Length == 0,
-                $"NO OTHER STATE CHANGED: B, E and none as before, A, C and F as the let-go fix made them; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
+                $"NO OTHER STATE CHANGED: B, E and none as before, A, C and F as the let-go fix made them, G as the coffee made it; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
                 (changed.Length > 0 ? $" (differs: {string.Join(", ", changed)})" : ""));
             bool Has(CT_FrameHint h) { var (t, l) = CT_FrameQuest.TextFor(h); return (t != null && t.Contains(CT_FrameQuest.LineMoveOn)) || (l != null && l.Contains(CT_FrameQuest.LineMoveOn)); }
             var with = all.Where(Has).ToArray();
@@ -672,16 +677,25 @@ namespace InnerFrame.CafeTerrace
                     at + $"{what}: the plate above the opening, not over it: plate y {p.yMin:F2}-{p.yMax:F2} x {p.xMin:F2}-{p.xMax:F2}, opening y {o.yMin:F2}-{o.yMax:F2} " +
                          $"(of a 90-degree view through it); its lower edge {lower:F2} m from the eye (settings {ui.settings.distance})");
             }
+            // Since the coffee ending (2026-12-09) the objective resolves: once the steps have reached "A night without
+            // black", A, B and C show TitleFound over their own lines (CT_FrameQuest.TextFor with `resolved`). These rows
+            // run after the right plant, so there they expect that title; written out here, not read from TextFor
+            (string, string) Expected(CT_FrameHint kind)
+            {
+                var (rt, rl) = HintTexts[kind];
+                bool abc = kind == CT_FrameHint.ReadyToLook || kind == CT_FrameHint.Looking || kind == CT_FrameHint.Looked;
+                return (quest.State == CT_FrameStep.NightWithoutBlack && abc ? CT_FrameQuest.TitleFound : rt, rl);
+            }
             void ExpectHint(CT_FrameHint kind, string what)
             {
                 Tick(1f);
-                var (t, l) = CT_FrameQuest.TextFor(kind);
+                var (t, l) = Expected(kind);
                 var (st, sl, rows) = OnPlate();
                 Check(quest.Hint == kind && ui.HintVisible && st == t && sl == l && rows == 2 && ui.HintTitle == t && ui.HintLine == l,
                     at + $"{what}: \"{st}\" / \"{sl}\" ({rows} rows, visible {ui.HintVisible})");
                 bool wayOn = (st != null && st.Contains(CT_FrameQuest.LineMoveOn)) || (sl != null && sl.Contains(CT_FrameQuest.LineMoveOn));
-                Check(wayOn == (kind == CT_FrameHint.PlantedRight) && (st, sl) == HintTexts[kind],
-                    at + $"{what}: as drawn, the way on (Charlyne's Finish plate) is {(wayOn ? "" : "not ")}on the plate (only in D), and the plate shows this state's recorded text (HintTexts){(kind == CT_FrameHint.PlantedRight ? ", with the way on" : "")}");
+                Check(wayOn == (kind == CT_FrameHint.PlantedRight) && (st, sl) == Expected(kind),
+                    at + $"{what}: as drawn, the way on (Charlyne's Finish plate) is {(wayOn ? "" : "not ")}on the plate (only in D), and the plate shows this state's recorded text (HintTexts{(t != HintTexts[kind].Item1 ? ", the goal found: " + t : "")}){(kind == CT_FrameHint.PlantedRight ? ", with the way on" : "")}");
                 ExpectAboveTheFrame(what.Split(':')[0]);
             }
             void ExpectNoHint(string what)

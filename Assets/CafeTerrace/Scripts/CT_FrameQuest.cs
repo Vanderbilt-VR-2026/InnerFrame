@@ -17,6 +17,8 @@ namespace InnerFrame.CafeTerrace
         PlantedWrong,  // E: planted somewhere else (not in a hand): what to do now, once Vincent's one line has gone
         Refused,       // F: let go where it cannot stand (no ground within reach): it has gone back to its rest. E's text,
                        //    for refusedHintSeconds, so the frame leaving the hand is never silent (see CT_FrameCarry)
+        FinishWaits,   // G: the visitor pressed Finish, and Vincent's ask waits for the coffee (CT_Coffee.FinishWait: the cup
+                       //    in a hand, or Vincent on his way back): said, never silent. Whatever the frame is doing
     }
 
     /// <summary>
@@ -59,6 +61,13 @@ namespace InnerFrame.CafeTerrace
     /// they lie over the lower part of the opening the next time he speaks there (not worked around: that is the shared
     /// UI's to change). A hint the visitor closed themselves is not given back by this.
     ///
+    /// THE OBJECTIVE RESOLVES (2026-12-09, the coffee ending): once the frame has been planted right (NightWithoutBlack),
+    /// the frame back in a hand no longer shows the open goal "Find where the painting is" (A, B, C): it is found, and
+    /// the title says so (TitleFound). Before that, nothing changed.
+    /// FINISH WAITING (G): CT_Coffee delays Charlyne's ask while the cup is in a hand or Vincent is away for the coffee;
+    /// a Finish pressed then is answered on this plate (TitleCupFirst or TitleVincentComing), in front of the head, not
+    /// above the frame: never a press that does nothing (as the refused let-go was before F).
+    ///
     /// His lines go through CT_FrameVoice, the one channel he also gives his
     /// hints on, so a story line and a hint never overlap (VincentVoice.Speak for the clip, SpeechToProxy.Say to play it).
     ///
@@ -95,6 +104,12 @@ namespace InnerFrame.CafeTerrace
         // "Finish visiting the café"). Text only: nothing here presses it or calls her exit (see the class summary)
         public const string LineMoveOn = "press Finish visiting the café";                          // PLACEHOLDER
         public const string LinePlantedRightHint = LinePullOut + " · " + LineMoveOn;               // D: two clauses, as LinePlantOrPutDown has
+        // A, B and C once the frame has been planted right: the goal is found, so the title no longer asks for it
+        public const string TitleFound = "You found where he stood";                                 // PLACEHOLDER
+        // G: Finish pressed while the ask waits for the coffee (CT_Coffee.FinishWait)
+        public const string TitleCupFirst = "Put the cup down first";                               // PLACEHOLDER
+        public const string TitleVincentComing = "Vincent is coming back";                          // PLACEHOLDER
+        public const string LineThenHeAsks = "Then he will ask you";                                // PLACEHOLDER
         // -------------------------------------------------------------------------------------------------------------
 
         /// <summary>Where this scene's hint and fallback captions take their placement and look (a VG_DialogueSettings in Resources).</summary>
@@ -103,8 +118,11 @@ namespace InnerFrame.CafeTerrace
         /// <summary>The hint for a frame `held` or `planted` (and if so, `plantedRight`), the trigger held (`looking`),
         /// whether it has been looked through since it was last taken, and whether a let-go was just `refused` (it went
         /// back to its rest: there was nowhere to stand it).</summary>
-        public static CT_FrameHint HintFor(bool held, bool planted, bool plantedRight, bool looking, bool lookedSinceTaken, bool refused = false)
+        public static CT_FrameHint HintFor(bool held, bool planted, bool plantedRight, bool looking, bool lookedSinceTaken, bool refused = false,
+            CT_FinishWait finishWait = CT_FinishWait.None)
         {
+            // a Finish that waits is answered whatever the frame is doing: it is what the visitor has just done
+            if (finishWait != CT_FinishWait.None) return CT_FrameHint.FinishWaits;
             // planted wrong is not left blank: after Vincent's one line for it, a visitor who has stepped back has nothing else to go on
             if (planted) return plantedRight ? CT_FrameHint.PlantedRight : CT_FrameHint.PlantedWrong;
             if (!held) return refused ? CT_FrameHint.Refused : CT_FrameHint.None;
@@ -125,8 +143,19 @@ namespace InnerFrame.CafeTerrace
                 // a refused let-go reuses E's words: "Not quite here" is what happened and "Grab the frame and try again"
                 // what to do (it is back beside Vincent). Not Vincent's LinePlantedWrong: "Pull it up" names nothing here
                 case CT_FrameHint.Refused: return (TitleNotHere, LineTryAgain);
+                case CT_FrameHint.FinishWaits: return (TitleCupFirst, LineThenHeAsks);
                 default: return (null, null);
             }
+        }
+
+        /// <summary>The title and the line as shown: TextFor, with the goal found once the frame has been planted right
+        /// (`resolved`: A, B and C say TitleFound), and G's title by why the Finish waits.</summary>
+        public static (string title, string line) TextFor(CT_FrameHint h, bool resolved, CT_FinishWait finishWait)
+        {
+            var (title, line) = TextFor(h);
+            if (resolved && title == TitleFind) title = TitleFound;
+            if (h == CT_FrameHint.FinishWaits && finishWait == CT_FinishWait.VincentComing) title = TitleVincentComing;
+            return (title, line);
         }
 
         /// <summary>The hint's lower edge is on the line of sight through this point: above the opening's top edge by
@@ -175,6 +204,10 @@ namespace InnerFrame.CafeTerrace
             get { if (his == null && Clock >= nextFind) { nextFind = Clock + 1f; his = FindHis(); } return his; }   // looked for once a second until found
             set => his = value;
         }
+        /// <summary>Why the visitor's Finish waits now (CT_Coffee sets it every step): None, or G's reason.</summary>
+        public CT_FinishWait FinishWait { get; set; }
+        /// <summary>The goal is found: the frame has been planted right (the steps reached NightWithoutBlack).</summary>
+        public bool Resolved => State == CT_FrameStep.NightWithoutBlack;
         /// <summary>His hint is put away by this, to be given back when the frame is neither in a hand nor looked through.</summary>
         public bool VincentHintPutAway { get; private set; }
 
@@ -278,10 +311,11 @@ namespace InnerFrame.CafeTerrace
         /// <summary>The hint for the frame as it is now; given to the UI only when it changes (or `force`).</summary>
         void ShowHint(bool force)
         {
-            var h = HintFor(frame.Carry.Held, frame.Carry.Planted, frame.PlantedCorrect, frame.Looking, LookedSinceTaken, ShowingRefusal);
-            if (h == Hint && !force) return;
+            var h = HintFor(frame.Carry.Held, frame.Carry.Planted, frame.PlantedCorrect, frame.Looking, LookedSinceTaken, ShowingRefusal, FinishWait);
+            var (title, line) = TextFor(h, Resolved, FinishWait);
+            if (h == Hint && title == HintTitle && line == HintLine && !force) return;
             Hint = h;
-            (HintTitle, HintLine) = TextFor(h);
+            (HintTitle, HintLine) = (title, line);
             var view = MakeUI();
             if (view != null) view.SetHint(HintTitle ?? "", HintLine);   // a null line hides the whole hint, title and all
             PlaceHint();
@@ -299,8 +333,19 @@ namespace InnerFrame.CafeTerrace
                 if (hint == null) return;
                 plate = hint.transform.Find("Plate") as RectTransform ?? hint.transform as RectTransform;
             }
-            var opening = frame.overlay.transform;
-            Vector3 above = opening.TransformPoint(0f, 0.5f, 0f) + opening.up * HintAboveOpening * frame.MetresToWorld;
+            Vector3 above;
+            if (Hint == CT_FrameHint.FinishWaits)
+            {
+                // the answer to a Finish press: in front of the head, a little under level, wherever the frame is
+                Vector3 ahead = head.forward; ahead.y = 0f;
+                ahead = ahead.sqrMagnitude > 1e-6f ? ahead.normalized : Vector3.forward;
+                above = head.position + (ahead - Vector3.up * 0.2f) * frame.MetresToWorld;
+            }
+            else
+            {
+                var opening = frame.overlay.transform;
+                above = opening.TransformPoint(0f, 0.5f, 0f) + opening.up * HintAboveOpening * frame.MetresToWorld;
+            }
             // the distance as the shared follow group uses it, so the plate keeps the size it was designed at
             var (lowerEdge, facing) = HintPlace(head.position, above, Mathf.Clamp(ui.settings.distance, 0.6f, 1.8f));
             var canvas = ui.DisplayCanvas.transform;
@@ -391,7 +436,8 @@ namespace InnerFrame.CafeTerrace
             else Debug.LogWarning($"[CT] No Resources/{DialogueSettingsName}: the frame's hint uses the shared UI's own settings.", this);
             ui.autoStep = Application.isPlaying;
             ui.FollowHead = false;   // placed beside the frame by PlaceHint, not once in front of the head
-            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineLookOrPlant, LineRelease, LinePlantOrPutDown, LinePlantedRightHint, LineTryAgain });
+            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineLookOrPlant, LineRelease, LinePlantOrPutDown, LinePlantedRightHint, LineTryAgain,
+                TitleFound, TitleCupFirst, TitleVincentComing, LineThenHeAsks });
             return ui;
         }
 

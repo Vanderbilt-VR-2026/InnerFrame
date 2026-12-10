@@ -53,8 +53,9 @@ namespace InnerFrame.CafeTerrace
     /// His lines go through CT_FrameVoice, the one channel he also gives his
     /// hints on, so a story line and a hint never overlap (VincentVoice.Speak for the clip, SpeechToProxy.Say to play it).
     ///
-    /// THE FOUR LINES AND THE HINT TEXTS BELOW ARE PLACEHOLDERS, written by the build, not by the writer.
-    /// Serena: replace them here.
+    /// THE FIVE LINES AND THE HINT TEXTS BELOW ARE PLACEHOLDERS, written by the build, not by the writer.
+    /// Serena: replace them here. LineOffer is his line when he holds out the painting (CT_Parchment), the first time
+    /// the trigger is let go; CT_FrameBootstrap gives it, after that release's direction (CT_FrameVoice.After).
     /// </summary>
     public class CT_FrameQuest : MonoBehaviour
     {
@@ -63,7 +64,8 @@ namespace InnerFrame.CafeTerrace
         public const string LineFind = "Walk with it. When the picture and the square agree, set it in the ground.";            // PLACEHOLDER
         public const string LinePlantedWrong = "Not from there, I think. Pull it up and look again. There is no hurry.";        // PLACEHOLDER
         public const string LinePlantedRight = "There. A night without black: only blue, and violet, and green.";               // PLACEHOLDER
-        public static readonly string[] PlaceholderLines = { LineTake, LineFind, LinePlantedWrong, LinePlantedRight };
+        public const string LineOffer = "And take this, the painting as I made it. Hold it up beside the frame.";               // PLACEHOLDER
+        public static readonly string[] PlaceholderLines = { LineTake, LineFind, LinePlantedWrong, LinePlantedRight, LineOffer };
 
         // ---- PLACEHOLDER HINTS (for Serena to replace): a title (the goal), a line under it (the action) ----------
         // {A} draws the A button in a circle (VG_DialogueUI.SetHint)

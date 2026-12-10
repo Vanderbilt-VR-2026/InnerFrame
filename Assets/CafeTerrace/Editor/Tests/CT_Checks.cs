@@ -144,6 +144,9 @@ namespace InnerFrame.CafeTerrace
                 SharedFiles();
                 InScene(null, null);          // the layout as it is (rigScale 1 / worldScale 1.125 since #237)
                 InScene(0.8f, 0.9f);          // the scale it had before #237: nothing may be baked
+                ParchmentPrefab();
+                ParchmentInScene(null, null);
+                ParchmentInScene(0.8f, 0.9f);
                 OtherScene();
             }
             finally
@@ -236,21 +239,29 @@ namespace InnerFrame.CafeTerrace
 
         /// <summary>The frame in the scene as built, at the layout's own scale or at another one (a copy of the layout in
         /// memory; nothing is saved): spawned by its bootstrap, taken, carried, planted wrong, planted right.</summary>
-        static void InScene(float? rigScale, float? worldScale)
+        /// <summary>The Cafe as built, at the layout's own scale or at another one (a copy of the layout in memory).</summary>
+        static CT_Bootstrap OpenCafe(float? rigScale, float? worldScale)
         {
             EditorSceneManager.OpenScene(CT_Setup.ScenePath, OpenSceneMode.Single);
             var cafe = UnityEngine.Object.FindAnyObjectByType<CT_Bootstrap>();
-            if (cafe == null) { Check(false, "the scene has its CT_Bootstrap"); return; }
+            if (cafe == null) { Check(false, "the scene has its CT_Bootstrap"); return null; }
             if (rigScale.HasValue)
             {
                 cafe.layout = UnityEngine.Object.Instantiate(cafe.layout);
                 cafe.layout.rigScale = rigScale.Value; cafe.layout.worldScale = worldScale.Value;
             }
-            float m = cafe.layout.rigScale;
-            string at = $"[rigScale {m}, worldScale {cafe.layout.worldScale}] ";
             cafe.BuildWorld();
             typeof(CT_Bootstrap).GetMethod("MeetVincent", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(cafe, null);
             Physics.SyncTransforms();
+            return cafe;
+        }
+
+        static void InScene(float? rigScale, float? worldScale)
+        {
+            var cafe = OpenCafe(rigScale, worldScale);
+            if (cafe == null) return;
+            float m = cafe.layout.rigScale;
+            string at = $"[rigScale {m}, worldScale {cafe.layout.worldScale}] ";
 
             var boot = new GameObject(nameof(CT_FrameBootstrap)).AddComponent<CT_FrameBootstrap>();
             var carry = boot.Spawn(cafe);
@@ -339,7 +350,8 @@ namespace InnerFrame.CafeTerrace
             else Skip(at + "planted right, clear of Vincent: no capsule on him");
             var easel = cafe.Vincent != null ? cafe.Vincent.transform.Find("VG_Easel") : null;
             var easelParts = easel != null ? easel.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled).ToArray() : new Renderer[0];
-            if (easelParts.Length > 0)
+            if (frameColliders.Length == 0) Check(false, at + "planted right, the frame has solid colliders to measure against the easel");
+            else if (easelParts.Length > 0)
             {
                 var eb = easelParts[0].bounds; foreach (var part in easelParts.Skip(1)) eb.Encapsulate(part.bounds);
                 float gap = frameColliders.Min(c => Gap(c.bounds, eb)) / m;
@@ -348,7 +360,8 @@ namespace InnerFrame.CafeTerrace
             else Skip(at + "planted right, clear of the easel: no easel renderer under Vincent");
             Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.Hint == CT_FrameHint.PlantedRight && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
             Check(entered.SequenceEqual(new[] { CT_FrameStep.FindThePainting, CT_FrameStep.NightWithoutBlack }), at + $"the steps were entered in order, each once: {string.Join(", ", entered)}");
-            Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 4, at + $"four lines given to Vincent in all: {quest.LinesGiven}");
+            Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 5,
+                at + $"four lines given to Vincent by the steps in all: {quest.LinesGiven}; five placeholder lines with the parchment's offer (given by the bootstrap)");
 
             // ---- looking: the picture only while the trigger is held; one chime per arrival ----
             var sounds = boot.Sounds; var voice = boot.Voice;
@@ -679,6 +692,443 @@ namespace InnerFrame.CafeTerrace
             Check(Enumerable.Range(1, starts.Count - 1).All(j => starts[j].text != starts[j - 1].text), at + "never the same words twice in a row");
             Check(!mash.Speaking && mash.QueuedCount == 0, at + "then quiet, nothing waiting");
             UnityEngine.Object.DestroyImmediate(mash.gameObject);
+        }
+
+        // ======== the parchment (CT_Parchment): the painting Vincent holds out at the first release ========
+
+        /// <summary>Assets/ArtworkCici/Gallery/CafeTerraceAtNight.jpg, the Gallery's Café Terrace texture.</summary>
+        const string GalleryPaintingGuid = "f722b5cb4545d4e789676a92ae275497";
+
+        static void ParchmentPrefab()
+        {
+            var p = Resources.Load<CT_Parchment>(CT_FrameBootstrap.ParchmentName);
+            Check(p != null, $"the parchment's prefab resolves: Resources/{CT_FrameBootstrap.ParchmentName}");
+            if (p == null) return;
+            var root = p.transform;
+            Check(root.GetComponentsInChildren<Transform>(true).All(t => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject) == 0), "the parchment: no missing scripts");
+            var grab = p.GetComponent<XRGrabInteractable>(); var body = p.GetComponent<Rigidbody>();
+            Check(grab != null && body != null && grab.movementType == XRBaseInteractable.MovementType.Kinematic && !grab.throwOnDetach && body.isKinematic && !body.useGravity
+                  && grab.attachTransform != null && grab.attachTransform != root && grab.attachTransform.IsChildOf(root),
+                "the parchment is taken as the frame is: kinematic, never thrown, held at its grip");
+            Check(root.localScale == Vector3.one, $"the parchment's prefab is built at scale 1 (player metres): {root.localScale}");
+            var picture = root.Find("Painting"); var board = root.Find("Board");
+            Check(picture != null && board != null && p.board == board, "the parchment has its two quads, Painting and Board, and knows its board");
+            if (picture == null || board == null) return;
+            var importer = AssetImporter.GetAtPath(CT_FrameSetup.GalleryPaintingPath) as TextureImporter;
+            int sw = 0, sh = 0;
+            if (importer != null) importer.GetSourceTextureWidthAndHeight(out sw, out sh);
+            float pw = picture.localScale.x, ph = picture.localScale.y, margin = CT_FrameSetup.ParchmentMargin;
+            Check(sw > 0 && Mathf.Abs(pw - CT_FrameSetup.ParchmentWidth) < Mm && Mathf.Abs(ph / pw - sh / (float)sw) < 1e-3f,
+                $"the picture is as wide as the frame's opening, its height from the original's own proportions ({sw} x {sh}): {pw * 100f:F1} x {ph * 100f:F2} cm");
+            Check(Mathf.Abs(board.localScale.x - pw - 2f * margin) < Mm && Mathf.Abs(board.localScale.y - ph - 2f * margin) < Mm
+                  && picture.localPosition.z < board.localPosition.z && Mathf.Abs(picture.localPosition.z - board.localPosition.z) < 0.005f,
+                $"a plain margin of {margin * 100f:F1} cm round it, the picture on the holder's side of the board: board {board.localScale.x * 100f:F1} x {board.localScale.y * 100f:F2} cm");
+
+            // the texture: the Gallery's own, through this scene's material, and so in the prefab's dependencies under Resources
+            var pm = picture.GetComponent<Renderer>() != null ? picture.GetComponent<Renderer>().sharedMaterial : null;
+            var bm = board.GetComponent<Renderer>() != null ? board.GetComponent<Renderer>().sharedMaterial : null;
+            var texture = pm != null ? pm.GetTexture("_BaseMap") : null;
+            string texturePath = texture != null ? AssetDatabase.GetAssetPath(texture) : "none";
+            string prefabPath = AssetDatabase.GetAssetPath(p.gameObject);
+            var dependencies = AssetDatabase.GetDependencies(prefabPath, true);
+            Check(texturePath == CT_FrameSetup.GalleryPaintingPath && AssetDatabase.AssetPathToGUID(texturePath) == GalleryPaintingGuid
+                  && dependencies.Contains(CT_FrameSetup.GalleryPaintingPath) && dependencies.Contains(CT_FrameSetup.ParchmentPaintingMaterialPath)
+                  && prefabPath.StartsWith(CT_FrameAssets.Root + "/Resources/"),
+                $"THE TEXTURE IS REACHABLE IN A BUILD: the picture's material references the Gallery's own texture ({texturePath}), which is among the " +
+                $"dependencies of the prefab under Resources ({prefabPath}, {dependencies.Length} dependencies), loaded by Resources.Load");
+            string source = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Application.dataPath), CT_FrameAssets.Root + "/Scripts/CT_Parchment.cs"));
+            Check(!source.Contains("AssetDatabase") && !source.Contains("UnityEditor") && !source.Contains("Resources.Load") && !source.Contains("CafeTerraceAtNight"),
+                "the parchment's runtime code loads nothing itself (no AssetDatabase, no UnityEditor, no Resources.Load, no path): the picture comes through the material only");
+            Check(bm != null && pm != null && bm.shader.name == "Universal Render Pipeline/Unlit" && pm.shader.name == "Universal Render Pipeline/Unlit"
+                  && bm.GetTexture("_BaseMap") == null && bm.GetFloat("_Cull") == 0f
+                  && AssetDatabase.GetAssetPath(bm) == CT_FrameSetup.ParchmentMaterialPath && AssetDatabase.GetAssetPath(pm) == CT_FrameSetup.ParchmentPaintingMaterialPath,
+                $"the board is a plain colour, no texture, drawn from both sides; both are this scene's URP Unlit materials ({(bm != null ? bm.name : "none")}, {(pm != null ? pm.name : "none")})");
+            var colliders = root.GetComponentsInChildren<Collider>(true);
+            var box = colliders.Length == 1 ? colliders[0] as BoxCollider : null;
+            Check(box != null && !box.isTrigger && Mathf.Abs(box.size.x - board.localScale.x) < Mm && Mathf.Abs(box.size.y - board.localScale.y) < Mm,
+                $"one box collider, the board's size, solid as built: {colliders.Length} collider(s)");
+        }
+
+        /// <summary>The share of rays from the eye through a 12 x 16 grid over the opening (a quad: its transform) that
+        /// meet the board (a rectangle: its four corners) anywhere in front of the eye. A measure apart from
+        /// CT_Parchment.Covered, which the parchment plans its way back with.</summary>
+        static float RayCover(Vector3 eye, Transform opening, Vector3[] b)
+        {
+            Vector3 c = (b[0] + b[2]) * 0.5f, ux = b[1] - b[0], uy = b[3] - b[0];
+            float hx = ux.magnitude * 0.5f, hy = uy.magnitude * 0.5f;
+            ux.Normalize(); uy.Normalize();
+            var n = Vector3.Cross(ux, uy);
+            float planeAt = Vector3.Dot(c - eye, n);
+            const int nx = 12, ny = 16;
+            int hit = 0;
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < ny; j++)
+                {
+                    var d = opening.TransformPoint((i + 0.5f) / nx - 0.5f, (j + 0.5f) / ny - 0.5f, 0f) - eye;
+                    float den = Vector3.Dot(d, n);
+                    if (Mathf.Abs(den) < 1e-12f) continue;
+                    float t = planeAt / den;
+                    if (t <= 0f) continue;
+                    var q = eye + d * t - c;
+                    if (Mathf.Abs(Vector3.Dot(q, ux)) <= hx && Mathf.Abs(Vector3.Dot(q, uy)) <= hy) hit++;
+                }
+            return hit / (float)(nx * ny);
+        }
+
+        /// <summary>The parchment in the scene as built, at the layout's own scale or at another one: held out at the
+        /// first release, held, let go anywhere, the way back in the found state, and Vincent's hint with it in a hand.</summary>
+        static void ParchmentInScene(float? rigScale, float? worldScale)
+        {
+            var cafe = OpenCafe(rigScale, worldScale);
+            if (cafe == null) return;
+            float m = cafe.layout.rigScale;
+            string at = $"[rigScale {m}, worldScale {cafe.layout.worldScale}] ";
+            var boot = new GameObject(nameof(CT_FrameBootstrap)).AddComponent<CT_FrameBootstrap>();
+            var carry = boot.Spawn(cafe);
+            var p = boot.Parchment;
+            Check(carry != null && p != null && boot.Voice != null && boot.Quest != null, at + "the bootstrap brings the parchment with the frame");
+            if (carry == null || p == null || boot.Voice == null || boot.Quest == null) return;
+            var w = boot.Window; var quest = boot.Quest; var voice = boot.Voice;
+            w.AutoStep = false; quest.AutoStep = false; voice.AutoStep = false; p.AutoStep = false;
+            var head = new GameObject("CT_CheckHead").transform; w.Head = head;
+            Quaternion heading = cafe.PainterPose.rotation;
+            Vector3 spot = cafe.PainterPose.position, eyeUp = Vector3.up * 1.6f * m, away = spot + heading * Vector3.back * 1.5f * m;
+            float hisYaw = heading.eulerAngles.y;
+            var grab = carry.GetComponent<XRGrabInteractable>();
+            void Press() => grab.activated.Invoke(new ActivateEventArgs());
+            void Release() => grab.deactivated.Invoke(new DeactivateEventArgs());
+            void Place(Vector3 headOnGround, float turned)
+            {
+                head.SetPositionAndRotation(headOnGround + eyeUp, Quaternion.Euler(20f, hisYaw + turned, 0f));
+                carry.transform.SetPositionAndRotation(head.position + heading * Quaternion.Euler(0f, turned, 0f) * new Vector3(0f, -0.1f, 0.45f) * m, heading * Quaternion.Euler(10f, turned, 4f));
+            }
+            void Hold(Vector3 headOnGround, float turned) { Place(headOnGround, turned); for (int k = 0; k < 60; k++) { w.Step(1f / 60f); quest.Step(1f / 60f); } }
+            void Stand(Vector3 headOnGround, float faceYaw) { head.SetPositionAndRotation(headOnGround + eyeUp, Quaternion.Euler(20f, faceYaw, 0f)); for (int k = 0; k < 60; k++) w.Step(1f / 60f); }
+            void Talk(float seconds) { for (int k = 0, n = Mathf.RoundToInt(seconds * 60f); k < n; k++) { quest.Step(1f / 60f); voice.Step(1f / 60f); } }
+            void Glide() { for (int k = 0; k < 1000 && p.Returning; k++) p.Step(1f / 72f); }
+            void Settle() { for (int k = 0; k < 600 && carry.Returning; k++) carry.Step(1f / 60f); }
+            Collider[] Of(Component thing) => thing.GetComponentsInChildren<Collider>(true);
+            // XRI's near grab (SphereInteractionCaster: radius 0.1, triggers ignored), at the thing's grip
+            bool Near(Component thing) =>
+                Physics.OverlapSphere(thing.GetComponent<XRGrabInteractable>().attachTransform.position, 0.1f * m, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                    .Any(c => c.transform.IsChildOf(thing.transform));
+            Physics.SyncTransforms();
+
+            // ---- before he holds it out it is not in the world ----
+            var vincent = cafe.VincentPose;
+            var home = new Pose(vincent.position + vincent.rotation * (boot.offerFromVincent * m), vincent.rotation * Quaternion.Euler(0f, 180f, 0f));
+            Check(!p.Offered && !p.gameObject.activeSelf && !Physics.OverlapSphere(p.Home.position, 0.5f * m).Any(c => c.transform.IsChildOf(p.transform)),
+                at + "before he holds it out, the parchment is not in the world: inactive, no collider there");
+            Check(Vector3.Distance(p.Home.position, home.position) < 1e-4f && Quaternion.Angle(p.Home.rotation, home.rotation) < 0.01f && Mathf.Abs(p.transform.lossyScale.x - m) < 1e-4f,
+                at + $"its home is where Vincent holds it out ({boot.offerFromVincent} player m from his feet, in his own frame), and it is scaled by rigScale: {p.transform.lossyScale.x:F3}");
+            // the one spawned in this scene, at this scale: its picture shows the Gallery's own texture, the same object (by GUID)
+            var shown = p.GetComponentsInChildren<MeshRenderer>(true).Where(r => r.name == "Painting").Select(r => r.sharedMaterial != null ? r.sharedMaterial.GetTexture("_BaseMap") : null).ToArray();
+            string shownGuid = shown.Length == 1 && shown[0] != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(shown[0])) : "";
+            Check(shownGuid == GalleryPaintingGuid,
+                at + $"THE PICTURE IN THIS SCENE IS THE GALLERY'S TEXTURE: the spawned parchment's Painting shows {(shown.Length == 1 && shown[0] != null ? AssetDatabase.GetAssetPath(shown[0]) : "(none)")} (GUID {(shownGuid == "" ? "none" : shownGuid)})");
+
+            // ---- the first release of the trigger: the painting at once; that release's direction kept; his line after it ----
+            var started = new List<string>();
+            voice.LineStarted += (t, _) => started.Add(t);
+            carry.Take(); Hold(away, 0f);
+            Talk(60f);
+            Check(!voice.Speaking && voice.QueuedCount == 0, at + $"before the first release Vincent has said his lines and is quiet ({started.Count} said)");
+            voice.Story("(a line of his, under way)"); Talk(0.1f);
+            bool busy = voice.Speaking;
+            started.Clear();
+            Press(); Hold(away, 0f);
+            Check(!p.Offered, at + "looking through the frame does not bring the painting: only letting go of the trigger does");
+            int asked = voice.HintsAsked;
+            Release();
+            string direction = voice.Queued;
+            Physics.SyncTransforms();
+            Check(busy && voice.Speaking && p.Offered && p.gameObject.activeSelf && p.AtHome && Vector3.Distance(p.transform.position, home.position) < 1e-4f,
+                at + "THE FIRST RELEASE brings the painting at once, to Vincent's hand, while he is still speaking another line: it waits on no line");
+            bool isDirection = voice.HintsAsked == asked + 1 && voice.LastHintKind.HasValue && direction != null
+                               && CT_FrameHints.Lines[(int)voice.LastHintKind.Value].Contains(direction);
+            Check(isDirection && voice.Waiting == CT_FrameQuest.LineOffer,
+                at + $"THAT RELEASE'S DIRECTION is queued as every release's is, not replaced by the offer (\"{direction}\"); the offer line waits behind it (\"{voice.Waiting}\")");
+            Talk(30f);
+            Check(started.SequenceEqual(new[] { direction, CT_FrameQuest.LineOffer }) && voice.Waiting == null,
+                at + $"then he says the direction, then the offer line, each after the cooldown: {string.Join(" | ", started)}");
+            Press(); Hold(away, 0f); Release(); Talk(15f);
+            Check(started.Count(t => t == CT_FrameQuest.LineOffer) == 1 && p.Offered, at + $"a second release: no second offer, no second offer line ({started.Count} lines since the first release)");
+            // the queue holds one line: what is given meanwhile goes first, and the offer still comes, later
+            var solo = new GameObject("CT_CheckVoice").AddComponent<CT_FrameVoice>();
+            solo.AutoStep = false;
+            var said = new List<string>();
+            solo.LineStarted += (t, _) => said.Add(t);
+            solo.Hint(CT_HintKind.Left); string left = solo.Queued;
+            solo.After(CT_FrameQuest.LineOffer);
+            solo.Story(CT_FrameQuest.LinePlantedWrong);                 // a story line replaces the waiting hint, as always
+            for (int k = 0; k < 3000 && solo.Queued != CT_FrameQuest.LineOffer; k++) solo.Step(1f / 60f);
+            solo.Hint(CT_HintKind.Right); string right = solo.Queued;  // a release while the offer waits: its direction first
+            for (int k = 0; k < 3000 && (solo.Waiting != null || solo.Speaking); k++) solo.Step(1f / 60f);
+            Check(said.SequenceEqual(new[] { CT_FrameQuest.LinePlantedWrong, right, CT_FrameQuest.LineOffer }) && !said.Contains(left) && solo.Waiting == null,
+                at + $"when the one place in the queue is wanted (a story line, then a newer release), the offer line comes later, not never: {string.Join(" | ", said)}");
+            UnityEngine.Object.DestroyImmediate(solo.gameObject);
+
+            // ---- in a hand, colliders are triggers: XRI's GravityProvider cannot stand the player on them ----
+            // GravityProvider.CheckGrounded (XRI 3.3.2): a sphere cast from the head, down, radius 0.09 x the rig's scale,
+            // as far as the head's height less 0.05, default layers, triggers ignored
+            bool Grounded(Collider[] on, out float floor)
+            {
+                Physics.SyncTransforms();
+                var hits = Physics.SphereCastAll(head.position, 0.09f * m, Vector3.down, (1.6f - 0.05f) * m, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                floor = hits.Where(h => !on.Contains(h.collider)).Select(h => h.distance / m).DefaultIfEmpty(float.NaN).Min();
+                return hits.Any(h => on.Contains(h.collider));
+            }
+            bool WouldIfSolid(Collider[] on)
+            {
+                var was = on.Select(c => c.isTrigger).ToArray();
+                foreach (var c in on) c.isTrigger = false;
+                bool hit = Grounded(on, out _);
+                for (int i = 0; i < on.Length; i++) on[i].isTrigger = was[i];
+                return hit;
+            }
+            head.SetPositionAndRotation(away + eyeUp, Quaternion.Euler(60f, hisYaw, 0f));   // looking down at what the hands hold
+            p.Take();
+            p.transform.SetPositionAndRotation(head.position + Vector3.down * 0.3f * m + heading * Vector3.forward * 0.05f * m, heading * Quaternion.Euler(80f, 0f, 0f));
+            var pc = Of(p);
+            bool onIt = Grounded(pc, out float floor);
+            Check(p.CollidersAreTriggers && pc.All(c => c.isTrigger) && !onIt && !float.IsNaN(floor),
+                at + $"HELD, THE PARCHMENT'S COLLIDER IS A TRIGGER: held flat under the chin, GravityProvider's cast passes it and finds the ground {floor:F2} player m down");
+            Check(WouldIfSolid(pc), at + "and the same cast would stand the player on it were it solid: the pose is a real one");
+            if (carry.Held) carry.LetGo();
+            Settle();
+            carry.Take();
+            carry.transform.SetPositionAndRotation(head.position + Vector3.down * 0.4f * m + heading * Vector3.forward * 0.05f * m, heading);
+            var fc = Of(carry);
+            onIt = Grounded(fc, out floor);
+            Check(carry.CollidersAreTriggers && fc.All(c => c.isTrigger) && !onIt && !float.IsNaN(floor),
+                at + $"HELD, THE FRAME'S COLLIDERS ARE TRIGGERS: its top bar under the chin, the cast passes it and finds the ground {floor:F2} player m down");
+            Check(WouldIfSolid(fc), at + "and the same cast would stand the player on the frame were it solid: the pose is a real one");
+            // solid again where it stands, so the near grab finds it
+            carry.LetGo();
+            Check(carry.Returning && carry.CollidersAreTriggers, at + "the frame let go: on its way back its colliders are still triggers");
+            Settle(); Physics.SyncTransforms();
+            Check(carry.AtRest && !carry.CollidersAreTriggers && fc.All(c => !c.isTrigger) && Near(carry), at + "AT REST the frame is solid again: XRI's near grab finds it at its grip");
+            carry.Take(); Hold(spot, 0f);
+            bool planted = carry.TryPlant(); Physics.SyncTransforms();
+            Check(planted && !carry.CollidersAreTriggers && fc.All(c => !c.isTrigger) && Near(carry), at + "PLANTED the frame is solid: the near grab finds it to pull it out");
+            p.LetGo();
+            Check(p.Returning && p.CollidersAreTriggers, at + "the parchment let go: on its way back its collider is still a trigger");
+            Glide(); Physics.SyncTransforms();
+            Check(p.AtHome && !p.CollidersAreTriggers && pc.All(c => !c.isTrigger) && Near(p), at + "AT HOME the parchment is solid again: the near grab finds it at its grip");
+
+            // ---- let go anywhere, it goes back to his hand and is taken again from there ----
+            var anywhere = new (string what, Pose pose)[]
+            {
+                ("across the café at the spawn", new Pose(cafe.SpawnPose.position + Vector3.up * 1.2f * m, Quaternion.Euler(30f, 200f, 10f))),
+                ("under the floor", new Pose(spot + Vector3.down * 2f * m, Quaternion.Euler(-80f, 0f, 0f))),
+                ("high above the square", new Pose(spot + Vector3.up * 6f * m, Quaternion.Euler(0f, 90f, 90f))),
+                ("inside Vincent", new Pose(vincent.position + Vector3.up * 1f * m, vincent.rotation)),
+                ("at the painter's spot", new Pose(spot + Vector3.up * 1.2f * m, heading)),
+                ("at its home, turned over", new Pose(home.position, home.rotation * Quaternion.Euler(0f, 180f, 0f))),
+            };
+            var notBack = new List<string>();
+            int most = 0;
+            foreach (var (what, pose) in anywhere)
+            {
+                p.Take();
+                p.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                p.LetGo();
+                bool onTheWay = p.Returning && p.CollidersAreTriggers;
+                int frames = 0;
+                while (p.Returning && frames < 1000) { p.Step(1f / 72f); frames++; }
+                most = Math.Max(most, frames);
+                Physics.SyncTransforms();
+                bool returned = p.AtHome && Vector3.Distance(p.transform.position, home.position) < 1e-4f && Quaternion.Angle(p.transform.rotation, home.rotation) < 0.01f;
+                bool solid = !p.CollidersAreTriggers && pc.All(c => !c.isTrigger), near = Near(p);
+                p.Take(); bool again = p.Held; p.LetGo(); Glide();
+                if (!(onTheWay && returned && solid && near && again && frames <= Mathf.CeilToInt(p.returnSeconds * 72f) + 1))
+                    notBack.Add($"{what}: on the way {onTheWay}, back {returned}, solid {solid}, near grab {near}, taken again {again}, {frames} frames");
+            }
+            Check(notBack.Count == 0,
+                at + $"LET GO ANYWHERE ({string.Join(", ", anywhere.Select(a => a.what))}), it glides back to his hand within {p.returnSeconds} s ({most} frames at 72 Hz), " +
+                     $"a trigger on the way, solid there, found by the near grab and taken again{(notBack.Count > 0 ? ": " + string.Join("; ", notBack) : "")}");
+            // reachable there: from in front of him, at the height of a hand, nothing stands between the visitor and it
+            // where it is, not where it should be (that is the rows above)
+            Vector3 reach = p.Home.position + Vector3.ProjectOnPlane(vincent.rotation * Vector3.forward, Vector3.up).normalized * 0.6f * m;
+            bool floorThere = Physics.RaycastAll(reach + Vector3.up * 0.5f * m, Vector3.down, 3f * m, ~0, QueryTriggerInteraction.Ignore)
+                .Any(h => h.collider.GetComponentInParent<UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation.TeleportationArea>() != null);
+            bool clearLine = Physics.Linecast(reach, p.Home.position, out var first, ~0, QueryTriggerInteraction.Ignore) && first.collider.transform.IsChildOf(p.transform);
+            var his = cafe.Vincent != null ? cafe.Vincent.GetComponentInChildren<CapsuleCollider>() : null;
+            bool clearOfHim = his == null || !pc.Any(c => Physics.ComputePenetration(c, c.transform.position, c.transform.rotation, his, his.transform.position, his.transform.rotation, out _, out _));
+            Check(floorThere && clearLine && clearOfHim,
+                at + $"at home it can be reached: floor to stand on 0.6 player m in front of it ({floorThere}), nothing between a hand there and it ({clearLine}), not inside Vincent ({clearOfHim})");
+
+            // ---- never in front of the frame's opening in the found state: at home, and all the way back ----
+            var opening = w.overlay.transform;
+            var real = new Vector3[4];
+            Vector3 axis = default; float coneHalf = 0f;
+            void Opening(Vector3 eye)
+            {
+                for (int i = 0; i < 4; i++) real[i] = opening.TransformPoint(i == 1 || i == 2 ? 0.5f : -0.5f, i >= 2 ? 0.5f : -0.5f, 0f);
+                axis = opening.position - eye;
+                coneHalf = real.Max(c => Vector3.Angle(c - eye, axis));
+            }
+            float Cover(Vector3 eye, Vector3[] b)
+            {
+                // a quick answer first: the board's whole circle outside the cone of the view through the opening
+                Vector3 c = (b[0] + b[2]) * 0.5f;
+                float radius = 0.5f * Vector3.Distance(b[0], b[2]), dist = Vector3.Distance(c, eye);
+                if (dist > radius && Vector3.Angle(c - eye, axis) - Mathf.Asin(radius / dist) * Mathf.Rad2Deg > coneHalf + 1f) return 0f;
+                return Mathf.Max(CT_Parchment.Covered(eye, real, b), RayCover(eye, opening, b));
+            }
+            float r = w.foundRadius, turnBy = w.foundYawDegrees - 1f;
+            var places = new List<(string what, Vector3 ground, float turned, bool plant)>
+            {
+                ("on the spot", spot, 0f, false), ($"on the spot, the frame turned {turnBy:F0} degrees right", spot, turnBy, false),
+                ($"on the spot, turned {turnBy:F0} degrees left", spot, -turnBy, false),
+                ("0.8 foundRadius right of it", spot + heading * Vector3.right * 0.8f * r * m, 0f, false), ("0.8 foundRadius left", spot + heading * Vector3.left * 0.8f * r * m, 0f, false),
+                ("0.8 foundRadius ahead", spot + heading * Vector3.forward * 0.8f * r * m, 0f, false), ("0.8 foundRadius behind", spot + heading * Vector3.back * 0.8f * r * m, 0f, false),
+                ("planted right, the visitor on the spot looking through it", spot, 0f, true),
+            };
+            float[] xs = { -0.7f, -0.5f, -0.3f, -0.1f, 0.1f, 0.3f, 0.5f, 0.7f }, ys = { -0.9f, -0.7f, -0.5f, -0.3f, -0.1f, 0.1f, 0.3f }, zs = { -0.3f, -0.1f, 0.1f, 0.3f, 0.5f, 0.7f };
+            var kinds = new Dictionary<string, int>();
+            int outside = 0, over = 0, crossedStraight = 0, replayed = 0, notFound = 0;
+            float homeWorst = 0f, worst = 0f, straightWorst = 0f, grew = 0f, replayWorst = 0f;
+            int cameBack = 0;
+            var corners = new Vector3[4];
+            if (carry.Planted) carry.Take();
+            foreach (var place in places)
+            {
+                if (place.plant)
+                {
+                    if (!carry.Held) carry.Take();
+                    Hold(place.ground, 0f);
+                    if (!carry.TryPlant()) { notFound++; continue; }
+                    Stand(place.ground, hisYaw);
+                    if (!w.ViewingPlanted) { notFound++; continue; }
+                }
+                else
+                {
+                    if (!carry.Held) carry.Take();
+                    Hold(place.ground, place.turned);
+                    if (w.State != CT_FrameState.Found) { notFound++; continue; }
+                }
+                Physics.SyncTransforms();
+                Vector3 eye = head.position;
+                Opening(eye);
+                homeWorst = Mathf.Max(homeWorst, Cover(eye, p.CornersAt(p.Home, corners)));   // its own Home: where it goes, wherever that is
+                var face = Quaternion.Euler(0f, hisYaw + place.turned, 0f);
+                foreach (float x in xs) foreach (float y in ys) foreach (float z in zs) for (int turn = 0; turn < 2; turn++)
+                {
+                    Vector3 at0 = eye + face * new Vector3(x, y, z) * m;
+                    if (Vector3.Distance(at0, eye) < 0.2f * m) continue;   // in the head
+                    var rot = Quaternion.LookRotation(at0 - eye, Vector3.up);   // the picture turned to the holder
+                    if (turn == 1) rot *= Quaternion.Euler(50f, 30f, 20f);
+                    p.Take();
+                    p.transform.SetPositionAndRotation(at0, rot);
+                    p.LetGo();
+                    kinds[p.RouteKind] = kinds.TryGetValue(p.RouteKind, out int seen) ? seen + 1 : 1;
+                    float start = Cover(eye, p.CornersAt(new Pose(at0, rot), corners));
+                    bool cleared = start == 0f, wouldCross = false; float last = start;
+                    for (int k = 1; k <= 200; k++)
+                    {
+                        float u = k / 200f;
+                        float now = Cover(eye, p.CornersAt(p.PoseAt(u), corners));
+                        if (start == 0f)
+                        {
+                            worst = Mathf.Max(worst, now);
+                            // what a straight glide, as the frame's own, would have done from there
+                            float straight = Cover(eye, p.CornersAt(new Pose(Vector3.Lerp(at0, p.Home.position, u), Quaternion.Slerp(rot, p.Home.rotation, u)), corners));
+                            straightWorst = Mathf.Max(straightWorst, straight);
+                            wouldCross |= straight > 0f;
+                        }
+                        else if (!cleared) { grew = Mathf.Max(grew, now - last); last = now; cleared = now == 0f; }
+                        else if (now > 0f) cameBack++;
+                    }
+                    if (start == 0f)
+                    {
+                        outside++;
+                        if (wouldCross) crossedStraight++;
+                        // the glide as shown, stepped at 72 Hz, on the routed ones: the same curve
+                        if (wouldCross && replayed < 40)
+                        {
+                            replayed++;
+                            p.Take(); p.transform.SetPositionAndRotation(at0, rot); p.LetGo();
+                            while (p.Returning) { p.Step(1f / 72f); replayWorst = Mathf.Max(replayWorst, Cover(eye, p.CornersAt(new Pose(p.transform.position, p.transform.rotation), corners))); }
+                        }
+                    }
+                    else over++;
+                }
+                if (place.plant) carry.Take();
+            }
+            string routes = string.Join(", ", kinds.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}"));
+            Check(notFound == 0 && homeWorst == 0f,
+                at + $"AT HOME, IN THE FOUND STATE the parchment covers none of the frame's opening, from each of {places.Count} found places (held at the spot, turned within tolerance, " +
+                     $"off it within foundRadius, planted right): worst {homeWorst:P1}{(notFound > 0 ? $"; {notFound} place(s) not found" : "")}");
+            Check(outside > 0 && worst == 0f,
+                at + $"THE WAY BACK, IN THE FOUND STATE, let go anywhere outside the view through the opening ({outside} places and turns within reach of the head): " +
+                     $"it never covers any of the opening at any point, worst {worst:P1} (exact cut and 192 rays). A straight glide would have covered up to {straightWorst:P1} " +
+                     $"from {crossedStraight} of them. Routes: {routes}");
+            Check(over > 0 && grew <= 1e-4f && cameBack == 0,
+                at + $"LET GO OVER THE OPENING ({over} places: the visitor put it there), the part it covers only shrinks on the way out (most growth {grew:P2}) and never comes back ({cameBack} samples)");
+            Check(replayed > 0 && replayWorst == 0f, at + $"the glide as shown, stepped at 72 Hz, is the planned one: {replayed} routed glides, worst {replayWorst:P1} of the opening");
+            log.Add($"INFO {at}the parchment's way back in the found state: {outside + over} let-gos, {outside} outside the view, {over} over the opening; routes {routes}; " +
+                    $"straight, {crossedStraight} of the {outside} would have crossed the opening, worst {straightWorst:P1}");
+
+            // ---- where its home is from the visitor's view: on the painter's spot and where the frame is taken ----
+            string FromView(Vector3 eye, float yaw)
+            {
+                Vector3 to = p.Home.position - eye, flat = Vector3.ProjectOnPlane(to, Vector3.up);
+                float side = Vector3.SignedAngle(Quaternion.Euler(0f, yaw, 0f) * Vector3.forward, flat, Vector3.up);
+                float below = Mathf.Atan2(-to.y, flat.magnitude) * Mathf.Rad2Deg;
+                return $"{Mathf.Abs(side):F0} degrees to the {(side >= 0f ? "right" : "left")}, {Mathf.Abs(below):F0} degrees {(below >= 0f ? "below" : "above")} eye level, {to.magnitude / m:F2} player m away";
+            }
+            Vector3 restGround = new Vector3(carry.Rest.position.x, vincent.position.y, carry.Rest.position.z);
+            Vector3 fromSpawn = Vector3.ProjectOnPlane(cafe.SpawnPose.position - restGround, Vector3.up).normalized;
+            Vector3 pickup = restGround + fromSpawn * 0.5f * m;
+            float pickupYaw = Quaternion.LookRotation(-fromSpawn).eulerAngles.y;
+            log.Add($"INFO {at}the parchment's home seen from the painter's spot (eye 1.6 player m, facing his heading {hisYaw:F0}): {FromView(spot + eyeUp, hisYaw)}");
+            log.Add($"INFO {at}the parchment's home seen from where the frame is taken (0.5 player m in front of its rest, on the side the visitor comes from, facing it): {FromView(pickup + eyeUp, pickupYaw)}");
+
+            // ---- commit 10's rule holds with the parchment in a hand: Vincent's hint away while the FRAME is in use ----
+            var shared = Resources.Load<VanGoghCaption>("VG_Caption");
+            var panel = shared != null && shared.dialogue != null ? UnityEngine.Object.Instantiate(shared.dialogue) : null;
+            Check(panel != null, at + "a stand-in for Vincent's caption UI (Resources/VG_Caption's dialogue)");
+            if (panel == null) return;
+            panel.name = "CT_CheckVincentPanel"; panel.autoStep = false; panel.RespectSubtitlePreference = true;
+            quest.VincentPanel = panel;
+            void Both(float seconds)
+            {
+                for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(seconds * 60f)); k < n; k++)
+                { w.Step(1f / 60f); panel.SetHint("", "Hold {B} to ask Vincent"); panel.Step(1f / 60f); quest.Step(1f / 60f); }
+            }
+            var group = panel.LayoutRoot.GetComponentInChildren<VG_Hint>(true).GetComponentInParent<CanvasGroup>(true);
+            float Back()
+            {
+                for (int k = 1; k <= 120; k++) { Both(1f / 60f); if (panel.HintVisible && group.alpha >= 0.99f) return k / 60f; }
+                return float.PositiveInfinity;
+            }
+            if (!carry.Held) carry.Take();
+            carry.LetGo(); Settle();
+            if (p.Held) p.LetGo();
+            Glide();
+            Both(1f);
+            Check(!carry.Held && !p.Held && panel.HintVisible, at + "VINCENT'S HINT, neither in a hand: it shows");
+            p.Take(); p.transform.SetPositionAndRotation(head.position + heading * new Vector3(-0.3f, -0.2f, 0.35f) * m, heading);
+            float back = Back();
+            Check(back <= 1f && !quest.VincentHintPutAway, at + $"THE PARCHMENT ALONE in a hand: his hint still shows ({back:F2} s), the rule is the frame's");
+            carry.Take(); Hold(away, 0f); Both(0.5f);
+            Check(!panel.HintVisible && quest.VincentHintPutAway, at + "THE FRAME TAKEN TOO, one in each hand: his hint is put away, as with the frame alone");
+            Press(); Both(0.5f); Release(); Both(0.5f);
+            Check(!panel.HintVisible, at + "looking and letting go, both in hand: still away");
+            carry.LetGo();
+            back = Back();
+            Check(back <= 1f && p.Held, at + $"the frame let go, the parchment still in a hand: his hint is back within a second ({back:F2} s)");
+            carry.Take(); Press(); Hold(spot, 0f); Release();
+            planted = carry.TryPlant(); Stand(spot, hisYaw); Both(1f);
+            Check(planted && w.PlantedCorrect && w.ViewingPlanted && p.Held && !panel.HintVisible,
+                at + "planted right and looked through from the spot, the parchment in a hand: his hint away");
+            p.LetGo(); Glide(); Both(0.5f);
+            Check(!panel.HintVisible && w.ViewingPlanted && p.AtHome, at + "the parchment let go there and back at his hand: his hint still away, not snapped over the opening");
+            Stand(away, hisYaw);
+            back = Back();
+            Check(back <= 1f, at + $"stepped off the spot: back within a second ({back:F2} s)");
+            quest.VincentPanel = null; UnityEngine.Object.DestroyImmediate(panel.gameObject);
         }
 
         static void OtherScene()

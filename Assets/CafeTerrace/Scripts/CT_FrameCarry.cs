@@ -18,6 +18,12 @@ namespace InnerFrame.CafeTerrace
     ///     on the ground under it, facing the way it was held. Taking hold of it again pulls it out.
     /// Let go without planting, it goes back to where it stood.
     ///
+    /// In a hand and on its way back its colliders are triggers; planted and at rest they are solid (Solidity, as
+    /// SN_Grabbable). XRI's GravityProvider grounds the player with a sphere cast down from the head that ignores
+    /// triggers and is not touched by Physics.IgnoreCollision with the player's body: a solid frame held low under the
+    /// head is ground to it (the Starry Night's lantern lifted the player about 0.4 m and dropped them). XRI's near grab
+    /// ignores triggers too, so standing or resting it must be solid to be taken again.
+    ///
     /// Why A, whichever hand holds the frame, and not "A or X by hand": X (the left primary button) is push-to-talk
     /// to the other players (PlayerVoice), and B is "Hold B to ask Vincent" (SpeechToProxy). A is bound by nothing
     /// else in the project. The action is made here in code, as SpeechToProxy and PlayerVoice make theirs, so no
@@ -43,6 +49,9 @@ namespace InnerFrame.CafeTerrace
         /// <summary>True from spawn until it is first taken, and again after it has gone back to its rest.</summary>
         public bool AtRest { get; private set; } = true;
         public Pose Rest { get; private set; }
+        /// <summary>Its colliders are triggers now: in a hand, or on its way back to its rest.</summary>
+        public bool CollidersAreTriggers { get; private set; }
+        public bool Returning => returning;
 
         public event Action Taken;
         /// <summary>Planted, with where it stands (world).</summary>
@@ -59,12 +68,14 @@ namespace InnerFrame.CafeTerrace
 
         XRGrabInteractable grab;
         Rigidbody body;
+        Collider[] own;
         bool planting, returning, heldByCode, hooked;
         float returnT;
         Pose returnFrom;
 
         XRGrabInteractable Grab => grab != null ? grab : grab = GetComponent<XRGrabInteractable>();
         Rigidbody Body => body != null ? body : body = GetComponent<Rigidbody>();
+        Collider[] Own => own != null ? own : own = GetComponentsInChildren<Collider>(true);
 
         /// <summary>Called once by the scene: the scale, and where the frame stands until it is taken.</summary>
         public void Bind(float metresToWorld, Pose rest)
@@ -75,6 +86,7 @@ namespace InnerFrame.CafeTerrace
             Place(rest);
             AtRest = true; Planted = false; returning = false;
             Hook();   // also here: in edit mode (the checks) OnEnable does not run
+            Solidity();
         }
 
         void Awake()
@@ -125,6 +137,7 @@ namespace InnerFrame.CafeTerrace
             returning = false;
             bool wasPlanted = Planted;
             Planted = false; AtRest = false;
+            Solidity();
             PlantAction?.Enable();
             if (wasPlanted) PulledUp?.Invoke(); else Taken?.Invoke();
         }
@@ -135,15 +148,27 @@ namespace InnerFrame.CafeTerrace
             if (planting || Planted) return;
             returning = true; returnT = 0f;
             returnFrom = new Pose(transform.position, transform.rotation);
+            Solidity();
         }
 
-        void Update()
+        void Update() => Step(Time.deltaTime);
+
+        /// <summary>The way back to its rest, `dt` seconds on. Update calls it; the checks call it in edit mode.</summary>
+        public void Step(float dt)
         {
             if (!returning) return;
-            returnT += Time.deltaTime / Mathf.Max(0.01f, returnSeconds);
+            returnT += Mathf.Max(0f, dt) / Mathf.Max(0.01f, returnSeconds);
             float k = Mathf.SmoothStep(0f, 1f, returnT);
             Place(new Pose(Vector3.Lerp(returnFrom.position, Rest.position, k), Quaternion.Slerp(returnFrom.rotation, Rest.rotation, k)));
-            if (returnT >= 1f) { returning = false; AtRest = true; }
+            if (returnT >= 1f) { returning = false; AtRest = true; Solidity(); }
+        }
+
+        /// <summary>Triggers in a hand and on the way back, solid planted and at rest (see the class summary).</summary>
+        void Solidity()
+        {
+            bool trigger = (Held && !Planted) || returning;
+            foreach (var c in Own) if (c != null) c.isTrigger = trigger;
+            CollidersAreTriggers = trigger;
         }
 
         /// <summary>Plants the frame under where it is now. False only when there is no ground within reach below it;
@@ -163,6 +188,7 @@ namespace InnerFrame.CafeTerrace
             PlantAction?.Disable();
             Place(pose);
             Planted = true; AtRest = false;
+            Solidity();
             PlantedAt?.Invoke(pose);
             return true;
         }

@@ -39,6 +39,16 @@ namespace InnerFrame.CafeTerrace.EditorTools
         // Night's settings it is copied from have 67 %, small enough to be hard to read on a headset.
         public const float LineToTitle = 0.75f;
 
+        // The parchment (CT_Parchment): the Gallery's own Café Terrace texture on a plain board. Its material references
+        // the texture where it is, so the prefab, under Resources, takes it into a build; nothing is copied or moved.
+        public const string GalleryPaintingPath = "Assets/ArtworkCici/Gallery/CafeTerraceAtNight.jpg";
+        public const string ParchmentMaterialPath = MaterialsDir + "/CT_Parchment.mat", ParchmentPaintingMaterialPath = MaterialsDir + "/CT_ParchmentPainting.mat";
+        public const string ParchmentPrefabPath = CT_FrameAssets.Root + "/Resources/" + CT_FrameBootstrap.ParchmentName + ".prefab";
+        // player metres: the picture as wide as the frame's opening, its height from the original's proportions, a
+        // margin of plain board round it
+        public const float ParchmentWidth = 0.24f, ParchmentMargin = 0.015f, ParchmentDepth = 0.01f, ParchmentPictureZ = -0.002f;
+        public static readonly Color ParchmentColour = new Color(0.86f, 0.80f, 0.66f);
+
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Build Prefab")]
         public static void Build()
         {
@@ -68,8 +78,73 @@ namespace InnerFrame.CafeTerrace.EditorTools
                 m.renderQueue = OverlayQueue;
             });
             BuildPrefab(frame, wires, picture);
+            BuildParchment();
             AssetDatabase.SaveAssets();
-            Debug.Log($"[CT Frame] prefab ready: {PrefabPath}");
+            Debug.Log($"[CT Frame] prefab ready: {PrefabPath}, {ParchmentPrefabPath}");
+        }
+
+        /// <summary>The painting's height on the parchment (player metres): ParchmentWidth times the original's
+        /// proportions, read from the texture's source size (the import may make it square).</summary>
+        public static float ParchmentHeight()
+        {
+            var i = AssetImporter.GetAtPath(GalleryPaintingPath) as TextureImporter;
+            if (i == null) throw new Exception($"[CT Frame] No texture at {GalleryPaintingPath}");
+            i.GetSourceTextureWidthAndHeight(out int w, out int h);
+            return ParchmentWidth * h / w;
+        }
+
+        static void BuildParchment()
+        {
+            var texture = Load<Texture2D>(GalleryPaintingPath);
+            var plain = Material(ParchmentMaterialPath, "Universal Render Pipeline/Unlit", m =>
+            {
+                m.SetColor("_BaseColor", ParchmentColour);
+                m.SetTexture("_BaseMap", null);
+                m.SetFloat("_Cull", (float)CullMode.Off);   // Render Face: Both: from behind it is the board's colour
+            });
+            var painted = Material(ParchmentPaintingMaterialPath, "Universal Render Pipeline/Unlit", m =>
+            {
+                m.SetTexture("_BaseMap", texture);         // the Gallery's texture itself, by reference
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_Cull", (float)CullMode.Back);
+            });
+
+            Directory.CreateDirectory(Path.GetDirectoryName(ParchmentPrefabPath));
+            bool exists = File.Exists(ParchmentPrefabPath);
+            var root = exists ? PrefabUtility.LoadPrefabContents(ParchmentPrefabPath) : new GameObject(CT_FrameBootstrap.ParchmentName);
+            var body = Comp<Rigidbody>(root);
+            body.isKinematic = true; body.useGravity = false;   // carried, and glided back, by code; never dropped
+            var grab = Comp<XRGrabInteractable>(root);
+            grab.movementType = XRBaseInteractable.MovementType.Kinematic;
+            grab.throwOnDetach = false;
+            grab.useDynamicAttach = false;
+
+            float w = ParchmentWidth, h = ParchmentHeight(), outerW = w + 2f * ParchmentMargin, outerH = h + 2f * ParchmentMargin;
+            var quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");   // 1 x 1, seen from -Z: the holder's side
+            var board = Child(root, "Board");
+            board.transform.localPosition = Vector3.zero;
+            board.transform.localScale = new Vector3(outerW, outerH, 1f);
+            Comp<MeshFilter>(board).sharedMesh = quad;
+            Plain(Comp<MeshRenderer>(board)).sharedMaterial = plain;
+            var picture = Child(root, "Painting");
+            picture.transform.localPosition = new Vector3(0f, 0f, ParchmentPictureZ);   // on the holder's side of the board
+            picture.transform.localScale = new Vector3(w, h, 1f);
+            Comp<MeshFilter>(picture).sharedMesh = quad;
+            Plain(Comp<MeshRenderer>(picture)).sharedMaterial = painted;
+
+            // the hand holds its lower edge; the board stands above it, the picture turned to the holder
+            var grip = Child(root, "Grip");
+            grip.transform.localPosition = new Vector3(0f, -outerH * 0.5f, 0f);
+            grab.attachTransform = grip.transform;
+
+            var colliders = Child(root, "Collider");
+            var box = Comp<BoxCollider>(colliders);
+            box.center = Vector3.zero; box.size = new Vector3(outerW, outerH, ParchmentDepth); box.isTrigger = false;
+
+            Comp<CT_Parchment>(root).board = board.transform;
+
+            PrefabUtility.SaveAsPrefabAsset(root, ParchmentPrefabPath);
+            if (exists) PrefabUtility.UnloadPrefabContents(root); else UnityEngine.Object.DestroyImmediate(root);
         }
 
         public static void BuildBatch() => Build();

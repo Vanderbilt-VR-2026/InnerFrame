@@ -15,6 +15,9 @@ namespace InnerFrame.CafeTerrace
     ///   - At most one line waiting. A new hint replaces a waiting hint (the newest release says where the visitor is
     ///     now); a story line replaces a waiting hint too, and a hint never replaces a waiting story line.
     /// So mashing the trigger asks for many hints and gets one line, then at most one more, never two at once.
+    ///   - One line can wait behind all of that (After, the parchment's offer): it goes into the queue only when
+    ///     nothing else waits, anything given meanwhile goes first, and it is kept until it has started, so it comes
+    ///     later, never not at all.
     ///
     /// The words go the way every scripted line of his goes: VincentVoice.Speak makes the clip, SpeechToProxy.Say
     /// plays it through his voice and shows it in his caption. Clips are kept per text; the hints are made ahead,
@@ -37,6 +40,8 @@ namespace InnerFrame.CafeTerrace
         public bool Speaking => making || Clock < playingUntil || (talker != null && talker.IsBusy);
         public int QueuedCount => queued != null ? 1 : 0;
         public string Queued => queued;
+        /// <summary>The line waiting behind everything (After) until it starts; null when there is none.</summary>
+        public string Waiting => after;
         public int LinesStarted { get; private set; }
         public string LastLine { get; private set; }
         public int HintsAsked { get; private set; }
@@ -47,7 +52,7 @@ namespace InnerFrame.CafeTerrace
 
         SpeechToProxy talker;
         Func<VG_DialogueUI> fallback;
-        string queued;
+        string queued, after;
         bool queuedIsStory, making, prewarmed;
         float playingUntil = float.NegativeInfinity, quietSince = float.NegativeInfinity;
         readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
@@ -78,11 +83,19 @@ namespace InnerFrame.CafeTerrace
             queuedIsStory = true;
         }
 
+        /// <summary>A line that goes after whatever waits now and whatever is given before it starts (a hint, a story
+        /// line): it is queued only when nothing else is, and kept until it has started.</summary>
+        public void After(string line)
+        {
+            if (!string.IsNullOrEmpty(line)) after = line;
+        }
+
         void Update() { if (AutoStep) Step(Time.deltaTime); }
 
         public void Step(float dt)
         {
             Clock += dt;
+            if (queued == null && after != null) { queued = after; queuedIsStory = false; }   // a hint or a story line may still replace it
             if (Speaking) { quietSince = Clock; return; }
             if (queued == null || Clock - quietSince < cooldownSeconds) return;
             string line = queued;
@@ -96,6 +109,7 @@ namespace InnerFrame.CafeTerrace
         {
             LinesStarted++;
             LastLine = text;
+            if (text == after) after = null;
             playingUntil = Clock + ReadingSeconds(text);   // until the clip's own length is known
             LineStarted?.Invoke(text, Clock);
             if (Application.isPlaying && isActiveAndEnabled) StartCoroutine(Say(text));

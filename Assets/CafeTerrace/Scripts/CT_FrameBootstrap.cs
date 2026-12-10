@@ -11,7 +11,8 @@ namespace InnerFrame.CafeTerrace
     /// switches itself off quietly.
     /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose, PainterPose, the painting view), stands the
     /// frame beside Vincent, tells it where the painter stood and starts the steps around it (CT_FrameQuest), his
-    /// hints on each release of the trigger (CT_FrameHints, CT_FrameVoice) and the chime (CT_FrameSounds).
+    /// hints on each release of the trigger (CT_FrameHints, CT_FrameVoice) and the chime (CT_FrameSounds). The first
+    /// release also brings the painting he holds out (CT_Parchment, out of the world until then).
     /// Lengths are PLAYER metres, multiplied by the layout's rigScale here and nowhere else.
     /// </summary>
     public class CT_FrameBootstrap : MonoBehaviour
@@ -19,13 +20,19 @@ namespace InnerFrame.CafeTerrace
         public const string SceneName = "CafeTerrace";
         public const string PrefabName = "CT_PerspectiveFrame";   // Assets/CafeTerrace/Resources
         public const string PaintingShot = "painting";            // CT_Layout.shots: the painter's own eye
+        public const string ParchmentName = "CT_Parchment";        // Assets/CafeTerrace/Resources
 
         [Tooltip("Player metres from Vincent's feet, in his own frame (x to his right, z the way he faces: the door). " +
                  "In front of him and to his left: seen on arriving, clear of him, of the easel and of the painter's spot.")]
         public Vector3 restFromVincent = new Vector3(-0.45f, 0f, 0.55f);
+        [Tooltip("Player metres from Vincent's feet, in his own frame: where he holds out the painting (CT_Parchment), and " +
+                 "where it goes back to when let go. To his right at hand height, ahead of him; from the painter's spot it is " +
+                 "far to the right of the view, out of the view through the frame there.")]
+        public Vector3 offerFromVincent = new Vector3(0.30f, 1.20f, 0.45f);
 
         public CT_Bootstrap Cafe { get; private set; }
         public CT_FrameCarry Frame { get; private set; }
+        public CT_Parchment Parchment { get; private set; }
         public CT_PerspectiveFrame Window { get; private set; }
         public CT_FrameQuest Quest { get; private set; }
         public CT_FrameSounds Sounds { get; private set; }
@@ -111,11 +118,36 @@ namespace InnerFrame.CafeTerrace
                 Sounds = CT_FrameSounds.Attach(gameObject);
                 var sounds = Sounds;
                 Window.Chimed += _ => sounds.Chime(frame.transform.position);
-                // each release of the trigger: one hint, in the visitor's own left and right (CT_FrameHints)
-                Window.LookEnded += released => { if (released) voice.Hint(CT_FrameHints.For(window)); };
+                Parchment = SpawnParchment(cafe, m);
+                var parchment = Parchment;
+                // each release of the trigger: one hint, in the visitor's own left and right (CT_FrameHints). The first
+                // also brings the painting: it is there at once, and his line about it waits behind that release's
+                // direction, and behind anything else, however long that takes (CT_FrameVoice.After)
+                Window.LookEnded += released =>
+                {
+                    if (!released) return;
+                    voice.Hint(CT_FrameHints.For(window));
+                    if (parchment != null && !parchment.Offered) { parchment.Offer(); voice.After(CT_FrameQuest.LineOffer); }
+                };
                 frame.Taken += voice.PrewarmHints;
             }
             return Frame = frame;
+        }
+
+        /// <summary>The painting Vincent holds out (CT_Parchment), out of the world until the first release. Null when
+        /// its prefab is missing: the frame works without it.</summary>
+        CT_Parchment SpawnParchment(CT_Bootstrap cafe, float m)
+        {
+            var prefab = Resources.Load<CT_Parchment>(ParchmentName);
+            if (prefab == null) { Debug.LogWarning($"[CT] No Resources/{ParchmentName}: Vincent has no painting to hold out.", this); return null; }
+            var vincent = cafe.VincentPose;
+            // its picture (the quad's -Z face) turned to whoever stands in front of him
+            var home = new Pose(vincent.position + vincent.rotation * (offerFromVincent * m), vincent.rotation * Quaternion.Euler(0f, 180f, 0f));
+            var parchment = Instantiate(prefab, transform);
+            parchment.name = ParchmentName;
+            parchment.Frame = Window;
+            parchment.Bind(m, home, vincent.position.y);
+            return parchment;
         }
     }
 }

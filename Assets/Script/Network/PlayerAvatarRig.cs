@@ -26,10 +26,33 @@ public class PlayerAvatarRig : MonoBehaviour
     // outward); holding a controller, the palms face each other, so each hand rolls a quarter turn its own way.
     static readonly Quaternion LeftHandTurn = Quaternion.Euler(0f, 0f, 90f);
     static readonly Quaternion RightHandTurn = Quaternion.Euler(0f, 0f, -90f);
-    [Tooltip("The wrist sits this far behind the controller's origin, along its forward axis (metres).")]
+    [Tooltip("The wrist sits this far behind the hand target's origin, along its forward axis (metres). The target is the controller's grip (ControllerGrip): its origin is the palm's centre.")]
     public float wristBack = 0.07f;
-    [Tooltip("Tilt of the hand against the controller (degrees about its side axis): a held controller points down a little.")]
-    public float gripPitch = 30f;
+    [Tooltip("Tilt of the hand against its target (degrees about its side axis; positive: fingers down). 0 for the grip pose (ControllerGrip), whose forward runs along the fingers. It was 30 for the pointer pose, which made the hands droop.")]
+    public float gripPitch = 0f;
+
+    [Header("Hands and body")]
+    [Tooltip("Keep the wrists out of the chest: an ellipse this wide (half, metres at scale 1) around the spine...")]
+    public float torsoHalfWidth = 0.17f;
+    [Tooltip("...and this deep in front of it (metres at scale 1), from the hips to the shoulders.")]
+    public float torsoFront = 0.14f;
+    [Tooltip("How far outside the chest a pushed-out wrist stays (metres at scale 1).")]
+    public float torsoMargin = 0.03f;
+    [Tooltip("Off for your own first-person arms: the hands stay exactly on the controllers.")]
+    public bool keepHandsOutOfBody = true;
+
+    [Tooltip("Just the forearms and hands of the body's mesh, sleeves cut off above them: what you see of your own arms (PlayerViewArms). Set by PlayerAvatarBuilder.")]
+    public Mesh forearms;
+
+    [Header("Walking")]
+    [Tooltip("While walking (thumbstick or on foot), the arms swing at the sides instead of following the controllers.")]
+    public bool swingArmsWhenWalking = true;
+    [Tooltip("Walking speed (m/s at scale 1) where the swing starts, and where it has fully taken over.")]
+    public float swingFrom = 0.35f, swingFull = 0.8f;
+    [Tooltip("How far each hand swings forward and back (metres at scale 1), and the stride of one full swing (metres).")]
+    public float swingReach = 0.16f, swingStride = 1.1f;
+    /// <summary>Set by PlayerAvatarBody: this hand holds a shared object, so it keeps to its controller while walking.</summary>
+    [HideInInspector] public bool leftHolding, rightHolding;
 
     [Header("Crouch")]
     [Tooltip("How far the hips may drop, as a share of the standing eye height (0.35: a deep crouch).")]
@@ -64,6 +87,10 @@ public class PlayerAvatarRig : MonoBehaviour
     Foot leftFoot, rightFoot;
     bool feetPlaced;
     Vector3 lastRoot, velocity;
+    float walk, swingPhase;
+
+    /// <summary>How much the arms swing instead of following the controllers now, 0..1 (for tests).</summary>
+    public float Walk => walk;
 
     /// <summary>How far the hips are dropped now (metres, for tests).</summary>
     public float Crouch { get; private set; }
@@ -135,8 +162,13 @@ public class PlayerAvatarRig : MonoBehaviour
         SetFoot(AvatarIKGoal.LeftFoot, AvatarIKHint.LeftKnee, leftFoot, scale);
         SetFoot(AvatarIKGoal.RightFoot, AvatarIKHint.RightKnee, rightFoot, scale);
 
-        if (leftHand) Reach(AvatarIKGoal.LeftHand, leftHand, LeftHandTurn);
-        if (rightHand) Reach(AvatarIKGoal.RightHand, rightHand, RightHandTurn);
+        // walking: the arms swing at the sides, opposite each other, a full swing per stride
+        float walkSpeed = feetPlaced ? velocity.magnitude / scale : 0f;
+        float wantWalk = swingArmsWhenWalking ? Mathf.InverseLerp(swingFrom, swingFull, walkSpeed) : 0f;
+        walk = Mathf.Lerp(walk, wantWalk, 1f - Mathf.Exp(-(wantWalk > walk ? 4f : 6f) * dt));
+        swingPhase = Mathf.Repeat(swingPhase + walkSpeed * dt / swingStride * 2f * Mathf.PI, 2f * Mathf.PI);
+        if (leftHand) Reach(AvatarIKGoal.LeftHand, leftHand, LeftHandTurn, -1f, leftHolding ? 0f : walk, scale);
+        if (rightHand) Reach(AvatarIKGoal.RightHand, rightHand, RightHandTurn, 1f, rightHolding ? 0f : walk, scale);
         if (head)
         {
             // standing: the back a little, the head fully; crouched lower than the knees allow, the back leans more
@@ -199,13 +231,50 @@ public class PlayerAvatarRig : MonoBehaviour
         animator.SetIKHintPosition(knee, foot.pos + (Vector3.up * 0.5f + Flat(forward).normalized * 0.4f + side * 0.08f) * scale);
     }
 
-    void Reach(AvatarIKGoal goal, Transform target, Quaternion turn)
+    // side: -1 left, +1 right. swing: 0 the controller, 1 the walking swing at the side.
+    void Reach(AvatarIKGoal goal, Transform target, Quaternion turn, float side, float swing, float scale)
     {
-        var grip = target.rotation * Quaternion.Euler(gripPitch, 0f, 0f);
+        var pos = target.position;
+        var rot = target.rotation;
+        if (swing > 0f)
+        {
+            // where a hand hangs at the side, held like a controller pointing down (NetworkPlayer.HangAtSide),
+            // swinging forward and back with the stride, opposite to the other hand
+            float s = Mathf.Sin(swingPhase) * side * swingReach;
+            var hang = transform.TransformPoint(new Vector3(side * 0.22f, eyeHeight - 0.80f + Mathf.Abs(s) * 0.15f, 0.03f + s));
+            var hangRot = Quaternion.LookRotation(transform.rotation * new Vector3(0f, -1f, s * 2f).normalized, transform.rotation * new Vector3(side, 0f, 0f));
+            pos = Vector3.Lerp(pos, hang, swing);
+            rot = Quaternion.Slerp(rot, hangRot, swing);
+        }
+        var grip = rot * Quaternion.Euler(gripPitch, 0f, 0f);
+        var wrist = pos - grip * Vector3.forward * wristBack * scale;
+        if (keepHandsOutOfBody) wrist = OutOfTorso(wrist, scale);
         animator.SetIKPositionWeight(goal, 1f);
         animator.SetIKRotationWeight(goal, 1f);
-        animator.SetIKPosition(goal, target.position - grip * Vector3.forward * wristBack * transform.lossyScale.y);
+        animator.SetIKPosition(goal, wrist);
         animator.SetIKRotation(goal, grip * turn);
+        // elbows out to the side and a little back, never into the ribs
+        var hint = goal == AvatarIKGoal.LeftHand ? AvatarIKHint.LeftElbow : AvatarIKHint.RightElbow;
+        animator.SetIKHintPositionWeight(hint, 0.6f);
+        animator.SetIKHintPosition(hint, transform.TransformPoint(new Vector3(side * 0.45f, eyeHeight - 0.45f, -0.25f)));
+    }
+
+    // A wrist inside the chest (an ellipse around the spine, from the hips to the shoulders, in the body's own size)
+    // moves straight out to just outside it, mostly forward: the player's real chest is thinner than the model's,
+    // or the hands are held closer to it than the model's arms can be.
+    Vector3 OutOfTorso(Vector3 wrist, float scale)
+    {
+        var local = transform.InverseTransformPoint(wrist);   // the body's own metres, feet at 0, facing +Z
+        float hips = eyeHeight * 0.55f, shoulders = eyeHeight * 0.90f;
+        if (local.y < hips || local.y > shoulders) return wrist;
+        float w = torsoHalfWidth + torsoMargin, d = torsoFront + torsoMargin;
+        float x = local.x / w, z = local.z / d;
+        float r = Mathf.Sqrt(x * x + z * z);
+        if (r >= 1f) return wrist;
+        if (local.z < -0.02f) return wrist;   // behind the back: leave it
+        if (r < 1e-3f) { x = 0f; z = 1f; r = 1f; }
+        local.x = x / r * w; local.z = z / r * d;
+        return transform.TransformPoint(local);
     }
 
     // A foot goal (the ankle) moved onto the floor under it, keeping the standing pose's ankle height. Looks a little

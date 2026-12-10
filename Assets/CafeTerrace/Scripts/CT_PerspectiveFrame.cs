@@ -45,6 +45,15 @@ namespace InnerFrame.CafeTerrace
     ///
     /// There is no failure and no counter: planting anywhere works, and raises OnPlantedWrong or OnPlantedCorrect.
     /// The starting numbers have not been tuned on a headset.
+    ///
+    /// POSITION ONLY (2026-12-10, Cici: the heading does not matter, it need not be this exact): Found, and with it a
+    /// plant scored right, asks only where the visitor stands: the head within foundRadius of his spot (kept
+    /// leaveMargin further once found). The ±foundYawDegrees window was 24 of 360 degrees with nothing in the world
+    /// pointing at it. The frame's heading now only shapes how strong the picture is while it is held and looked
+    /// through (Score), and the planted view still asks the visitor's FACE to be turned his way (InFoundPlace). A plant
+    /// scored right then SETTLES (CT_FrameCarry.SettleTo) over settleSeconds to the found pose, FoundPose: on the ground
+    /// FoundAhead in front of his spot along his heading, facing his way, so looking through it always gives the view
+    /// the painting was made from. A wrong plant stands at the heading it was held at, as before.
     /// </summary>
     [RequireComponent(typeof(CT_FrameCarry))]
     public class CT_PerspectiveFrame : MonoBehaviour
@@ -56,8 +65,13 @@ namespace InnerFrame.CafeTerrace
         public float ghostHalf = 2.5f;
         [Tooltip("Within this of the painter's spot, on the ground, the place is found. 0.45: the visitor stands beside Vincent, not in him.")]
         public float foundRadius = 0.45f;
-        [Tooltip("The frame within this of the painter's heading, the direction is found.")]
+        [Tooltip("The frame within this of the painter's heading, the picture is at full strength while held (feel only: since 2026-12-10 the heading decides nothing).")]
         public float foundYawDegrees = 12f;
+        [Tooltip("Seconds a right plant takes to settle to the found pose: long enough to read as the frame settling, not snapping.")]
+        public float settleSeconds = 0.7f;
+        /// <summary>Player metres from his spot to the frame, along his heading, in the found pose (where the frame stands in
+        /// front of a visitor's eyes on his spot: the checks' right plants, and the golden ghost).</summary>
+        public const float FoundAhead = 0.45f;
 
         [Header("Feel")]
         [Tooltip("Turned this far off or more, the picture is at its faintest for that distance.")]
@@ -260,7 +274,11 @@ namespace InnerFrame.CafeTerrace
             }
             // nothing in the opening unless the visitor is looking through it, or it is planted and they are on the spot
             bool planted = State == CT_FrameState.Planted;
-            float want = foundAndLooking || ViewingPlanted ? 1f : Looking ? Score * maxAlpha : 0f;
+            // found while looking: as strong as the frame's heading allows (the score's turn part, 1 when it faces his way),
+            // so a frame held the other way round on his spot does not show the whole picture in an opening that cannot
+            // frame it. Found itself, the gold edge and the chime ask only where the visitor stands
+            float turned = Scoring(0f, YawError, ghostAppear, ghostHalf, foundRadius, foundYawDegrees, yawFalloffDegrees, yawFloor);
+            float want = ViewingPlanted ? 1f : foundAndLooking ? turned : Looking ? Score * maxAlpha : 0f;
             OverlayAlpha = Looking || planted ? Mathf.MoveTowards(OverlayAlpha, want, Mathf.Max(0f, alphaPerSecond) * dt) : 0f;
             EdgeStrength = foundAndLooking ? 1f : planted ? OverlayAlpha : 0f;   // planted: the edge fades with the picture
             Show();
@@ -327,9 +345,10 @@ namespace InnerFrame.CafeTerrace
             YawError = Mathf.Abs(TurnBy);
             HeadYawError = Mathf.Abs(Mathf.DeltaAngle(CT_FrameHints.HeadYaw(head), targetYaw));
             Score = Scoring(Distance, YawError, ghostAppear, ghostHalf, foundRadius, foundYawDegrees, yawFalloffDegrees, yawFloor);
-            // a hard test, not a threshold on the score; once found it is kept a little past the edge
-            float radius = foundRadius + (WithinTolerance ? leaveMargin : 0f), yaw = foundYawDegrees + (WithinTolerance ? leaveYawMargin : 0f);
-            WithinTolerance = Distance <= radius && YawError <= yaw;
+            // a hard test, not a threshold on the score; once found it is kept a little past the edge. Where the visitor
+            // stands only: the frame's heading is not asked (see the class summary)
+            float radius = foundRadius + (WithinTolerance ? leaveMargin : 0f);
+            WithinTolerance = Distance <= radius;
         }
 
         /// <summary>The visitor's head in the found disc and their face turned his way (the planted view). Once in,
@@ -353,9 +372,20 @@ namespace InnerFrame.CafeTerrace
             if (PlantedCorrect)
             {
                 Ring(CT_ChimeKind.Plant);   // the one chime for the planted frame
+                if (FoundPose(out var settled)) Carry.SettleTo(settled, settleSeconds, Target.position);
                 OnPlantedCorrect.Invoke();
             }
             else OnPlantedWrong.Invoke();
+        }
+
+        /// <summary>The found pose: the frame upright on the ground FoundAhead in front of his spot along his heading, facing
+        /// his way (CT_FrameCarry.StandPose). False before Bind, or with no ground there.</summary>
+        public bool FoundPose(out Pose pose)
+        {
+            pose = default;
+            if (!Bound || Carry == null) return false;
+            float yaw = Target.rotation.eulerAngles.y;
+            return Carry.StandPose(Target.position + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * FoundAhead * metresToWorld, yaw, out pose);
         }
 
         /// <summary>One chime, unless it is a plant at the same moment as an arrival chime: that one is already

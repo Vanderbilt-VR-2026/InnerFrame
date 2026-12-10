@@ -137,7 +137,7 @@ namespace InnerFrame.CafeTerrace
                 };
                 frame.Taken += voice.PrewarmHints;
                 Coffee = CT_Coffee.Spawn(cafe, quest, voice, sounds, transform);
-                if (Coffee != null) Coffee.Parchment = parchment;
+                if (Coffee != null) { Coffee.Parchment = parchment; quest.Coffee = Coffee; }   // D's title follows the coffee
             }
             // the sky: Cici's painted night, and the frame's picture rendered against it, behind one switch on
             // Resources/CT_NightSky.prefab (CT_NightSky). Unticked, it changes nothing.

@@ -152,15 +152,18 @@ namespace InnerFrame.CafeTerrace
         /// line; and since the let-go fix (2026-12-09) A, which names the plant too (LineLookOrPlant, was LineHoldToLook
         /// alone), C, whose text now leads with letting go (the same constant, new words), and F, new: a refused let-go
         /// says E's words. Since the coffee ending (2026-12-09) G, new: a Finish that waits for the coffee (CT_Coffee) is
-        /// answered on the plate; its title by why (CT_FrameQuest.TextFor with the wait; CT_CoffeeCheck).</summary>
+        /// answered on the plate; its title by why (CT_FrameQuest.TextFor with the wait; CT_CoffeeCheck). Since the task
+        /// guidance (2026-12-10) each title names its step (B, C and D new titles, H new: the task before the frame is
+        /// taken) and E says which test failed: its text here is the spot's, its heading's in CT_GuidanceCheck.</summary>
         static readonly Dictionary<CT_FrameHint, (string, string)> HintTexts = new Dictionary<CT_FrameHint, (string, string)>
         {
             [CT_FrameHint.None] = (null, null),
+            [CT_FrameHint.Untaken] = (CT_FrameQuest.TitleTask, CT_FrameQuest.LineTakeFrame),
             [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineHoldToLook + " · let go or press {A} to plant it"),
-            [CT_FrameHint.Looking] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineRelease),
-            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LinePlantOrPutDown),
-            [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitlePlanted, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
-            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
+            [CT_FrameHint.Looking] = (CT_FrameQuest.TitleLook, CT_FrameQuest.LineRelease),
+            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleFaceHisWay, CT_FrameQuest.LinePlantOrPutDown),
+            [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitleFound, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
+            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleWrongSpot, CT_FrameQuest.LineWrongSpot),
             [CT_FrameHint.Refused] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
             [CT_FrameHint.FinishWaits] = (CT_FrameQuest.TitleCupFirst, CT_FrameQuest.LineThenHeAsks),
         };
@@ -171,7 +174,7 @@ namespace InnerFrame.CafeTerrace
             var all = (CT_FrameHint[])Enum.GetValues(typeof(CT_FrameHint));
             var changed = all.Where(h => !HintTexts.ContainsKey(h) || CT_FrameQuest.TextFor(h) != HintTexts[h]).ToArray();
             Check(all.Length == HintTexts.Count && changed.Length == 0,
-                $"NO OTHER STATE CHANGED: B, E and none as before, A, C and F as the let-go fix made them, G as the coffee made it; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
+                $"NO OTHER STATE CHANGED: none as before, A, C and F as the let-go fix made them, G as the coffee made it, B, C, D, E and H as the task guidance made them; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
                 (changed.Length > 0 ? $" (differs: {string.Join(", ", changed)})" : ""));
             bool Has(CT_FrameHint h) { var (t, l) = CT_FrameQuest.TextFor(h); return (t != null && t.Contains(CT_FrameQuest.LineMoveOn)) || (l != null && l.Contains(CT_FrameQuest.LineMoveOn)); }
             var with = all.Where(Has).ToArray();
@@ -410,7 +413,8 @@ namespace InnerFrame.CafeTerrace
             var ui = quest.UI;
             for (int k = 0; k < 60; k++) quest.Step(1f / 60f);
             Check(quest.State == CT_FrameStep.TakeTheFrame && quest.LastLine == CT_FrameQuest.LineTake, at + "the steps start at \"Take the frame\" with Vincent's first line");
-            Check(quest.Hint == CT_FrameHint.None && quest.HintLine == null && ui != null && !ui.HintVisible, at + "NOT IN A HAND, NOT PLANTED RIGHT (untaken): no hint");
+            Check(quest.Hint == CT_FrameHint.Untaken && quest.HintTitle == CT_FrameQuest.TitleTask && quest.HintLine == CT_FrameQuest.LineTakeFrame && ui != null && ui.HintVisible,
+                at + "NOT IN A HAND, NOT PLANTED (untaken): the task (H), since 2026-12-10; it was no hint");
             var head = new GameObject("CT_CheckHead").transform; w.Head = head;
             Quaternion heading = cafe.PainterPose.rotation; Vector3 spot = cafe.PainterPose.position, eyeUp = Vector3.up * 1.6f * m;
             // the head there and the frame in its hand, turned `turned` from his heading; no time passes
@@ -480,8 +484,8 @@ namespace InnerFrame.CafeTerrace
             else Skip(at + "planted right, clear of the easel: no easel renderer under Vincent");
             Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.Hint == CT_FrameHint.PlantedRight && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
             Check(entered.SequenceEqual(new[] { CT_FrameStep.FindThePainting, CT_FrameStep.NightWithoutBlack }), at + $"the steps were entered in order, each once: {string.Join(", ", entered)}");
-            Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 5,
-                at + $"four lines given to Vincent by the steps in all: {quest.LinesGiven}; five placeholder lines with the parchment's offer (given by the bootstrap)");
+            Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 7,
+                at + $"four lines given to Vincent by the steps in all: {quest.LinesGiven}; seven placeholder lines with the parchment's offer (given by the bootstrap), the turned plant's and the ghost's");
 
             // ---- looking: the picture only while the trigger is held; one chime per arrival ----
             var sounds = boot.Sounds; var voice = boot.Voice;
@@ -705,8 +709,8 @@ namespace InnerFrame.CafeTerrace
                 Check(quest.Hint == CT_FrameHint.None && !ui.HintVisible && quest.HintLine == null, at + $"{what}: no hint (visible {ui.HintVisible})");
             }
             Check(new[] { false, true }.All(held => new[] { false, true }.All(look => new[] { false, true }.All(seen => CT_FrameQuest.HintFor(held, true, false, look, seen) == CT_FrameHint.PlantedWrong)))
-                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
-                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleNotHere}\" / \"{CT_FrameQuest.LineTryAgain}\"");
+                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleWrongSpot, CT_FrameQuest.LineWrongSpot),
+                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleWrongSpot}\" / \"{CT_FrameQuest.LineWrongSpot}\" (the spot's; the heading's in CT_GuidanceCheck)");
             carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
             Check(carry.TryPlant() && !w.PlantedCorrect, at + "planted a metre too far, for the hint");
             ExpectHint(CT_FrameHint.PlantedWrong, "E. NOT IN A HAND, PLANTED WRONG: not left blank");

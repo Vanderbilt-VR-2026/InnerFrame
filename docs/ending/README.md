@@ -30,8 +30,8 @@ to the Gallery (`AS_Game.Leave`, `filmEnded`). Back to Gallery from the menu dur
   follow the head). At the end of Almond Studio the black turns into a canvas's cream as the film's last frame (the
   cream paper) fades, and the Gallery comes out of that cream; from the Gallery button the black fades back to the room.
 - **Skip button: hold the trigger (either hand) for 1.2 s.** A button under the screen, on the dialogue box's dark
-  plate, says "Hold the trigger to skip" (in the Editor: "Hold Space or click to skip"; Space, E or the left mouse
-  button). It fades in after 3 s, or at once when you press, and a chrome-yellow bar along its foot fills while you
+  plate, says "Hold the trigger to skip" (in the Editor: "Hold Space to skip"; not E or the mouse, which in the
+  Gallery also press what is behind the film). It fades in after 3 s, or at once when you press, and a chrome-yellow bar along its foot fills while you
   hold; full, the film skips. A trigger already held when the film starts does not count until it has been released.
   The trigger is read through the Input System, bound as Almond Studio and Starry Night bind it, with the XR
   InputDevices fallback (2026-12-09: before this, the hint showed but holding did nothing for Serena).

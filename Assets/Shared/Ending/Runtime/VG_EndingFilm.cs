@@ -15,7 +15,8 @@ using UnityEngine.Video;
 /// Skipping (Serena, 2026-12-09: the old hint did nothing when tried): a skip button under the screen, "Hold the trigger
 /// to skip", that fills as you hold. It shows after a few seconds, or at once when you press. Read like the scenes read
 /// it: either controller's trigger through the Input System (as AS_InputXR / SN_Input), with the XR InputDevices
-/// fallback; in the Editor Space, E or the left mouse button (DesktopTestRig's trigger). One film at a time, per headset,
+/// fallback; in the Editor Space (not E or the mouse: in the Gallery they also press what is behind the film,
+/// GalleryPaintingPointer / DesktopTestRig). One film at a time, per headset,
 /// nothing goes over the network. The picture has no sound track: its music plays from an AudioSource kept in
 /// step with the picture, as in the Entrance's Van Gogh interlude.
 /// Draw order: above the world panels (4000), below SceneFader (5000), so a scene change still covers it.
@@ -239,9 +240,7 @@ public class VG_EndingFilm : MonoBehaviour
         foreach (var hand in hands)
             if (hand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool down) && down) return true;
         var keyboard = Keyboard.current;
-        if (keyboard != null && (keyboard.spaceKey.isPressed || keyboard.eKey.isPressed)) return true;
-        var mouse = Mouse.current;
-        return mouse != null && mouse.leftButton.isPressed;
+        return keyboard != null && keyboard.spaceKey.isPressed;
     }
 
     void KeepMusicInStep()
@@ -316,7 +315,7 @@ public class VG_EndingFilm : MonoBehaviour
 
         bool headset = UnityEngine.XR.XRSettings.isDeviceActive;
         hint = VG_UI.Label("Words", hintRoot, MenuLook.Font, ButtonCap, MenuLook.Text, new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, hintMaterial);
-        hint.text = headset ? "Hold the trigger to skip" : "Hold Space or click to skip";
+        hint.text = headset ? "Hold the trigger to skip" : "Hold Space to skip";
         float textWidth = VG_UI.Fit(hint, new Vector2(0f, BarHeight * 0.5f));
         var size = new Vector2(textWidth + 2f * ButtonPad, ButtonHeight);
         hintRoot.sizeDelta = size * VG_UI.UnitsPerMetre;

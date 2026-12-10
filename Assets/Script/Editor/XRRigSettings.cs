@@ -11,7 +11,8 @@ namespace InnerFrame.EditorTools
 {
     /// <summary>
     /// Sets the XR rig in the Gallery and Painted Bedroom scenes: controller rays reach 2 m and the
-    /// XR Origin is scaled to 0.8 (you are smaller, so the room feels bigger).
+    /// XR Origin is at scale 1, so the player is their real height. It was 0.8 (you were smaller, so the room
+    /// felt bigger) until #233: players then saw from a child's eye height and looked up at Vincent and the paintings.
     /// The values are saved in each scene as overrides on the XR Origin prefab instance; the shared
     /// prefab under Assets/Samples is not touched. The teleport ray keeps its own distance.
     /// Every Teleportation Area/Anchor goes on the Teleport interaction layer, so the thumbstick
@@ -21,7 +22,7 @@ namespace InnerFrame.EditorTools
     static class XRRigSettings
     {
         const float RayDistance = 2f;
-        const float RigScale = 0.8f;
+        const float RigScale = 1f;
         const string TeleportLayer = "Teleport";   // what the Starter Assets Teleport Interactor casts against
 
         static readonly string[] ScenePaths =
@@ -30,10 +31,13 @@ namespace InnerFrame.EditorTools
             "Assets/InnerFrameBedroomWeb/Scenes/PaintedBedroom.unity",
         };
 
-        [MenuItem("Tools/InnerFrame/Apply XR Rig Settings (2 m ray, 0.8 scale, teleport floor)")]
+        /// <summary>For -executeMethod.</summary>
+        public static void ApplyBatch() => Apply();
+
+        [MenuItem("Tools/InnerFrame/Apply XR Rig Settings (2 m ray, scale 1, teleport floor)")]
         static void Apply()
         {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             int teleportMask = InteractionLayerMask.GetMask(TeleportLayer);
             if (teleportMask == 0) { Debug.LogError($"[InnerFrame] No \"{TeleportLayer}\" interaction layer in this project, nothing changed."); return; }
             string startScene = SceneManager.GetActiveScene().path;

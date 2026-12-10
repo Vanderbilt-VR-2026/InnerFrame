@@ -101,7 +101,7 @@ aiming, world-pinned reading, rock set-down/regrab, physical microphone/audio ro
 ## Open and play
 
 - Scene: `Assets/StarryNight/Scenes/StarryNight.unity`. It holds only the player rig (the Starter Assets
-  `XR Origin (XR Rig)`, scaled 0.8 with 2 m rays, as in the Gallery and the Bedroom) and one `SN_Bootstrap`, which
+  `XR Origin (XR Rig)`, at scale 1 with 2 m rays, as in the Gallery and the Bedroom; 0.8 until #233) and one `SN_Bootstrap`, which
   spawns everything else from `Assets/StarryNight/Prefabs` at runtime.
 - After changing `SN_Layout.asset` (every number of the scene: places, sizes, timings), `lines.txt`, or the sources in
   `Art/Source/StarryNight`: **Tools > InnerFrame > Starry Night > Build**. Running it twice changes nothing. An older
@@ -174,7 +174,7 @@ look at the morning star, 52° when you look out over the village; out of reach 
 - **Where:** when it appears it is held out to you where you are looking then (`SN_Game.PageHeldOut`): 0.45 m from your
   eye, 36° right and 20° under your gaze (its pitch clamped to −45..30°), its drawing turned to you, right of the dialogue
   box and the hint so they stay readable. Measured from the seat for four gazes (the morning star, Vincent, level, 50°
-  down): 24–41° off the gaze, within 0.45 m of the right shoulder (the 0.8 rig's arm reaches about 0.52 m). It hangs
+  down): 24–41° off the gaze, within 0.45 m of the right shoulder (measured at the 0.8 rig, before #233, whose arm reached about 0.52 m). It hangs
   there until it is taken; let go after that, it falls. Vincent's lines are unchanged.
 - **The outline** (`SN_PageOutline`): a chrome-yellow line round it, like the Bedroom mirror's, until it is taken (here or
   by another player); brighter while a ray or a hand is on it (this scene's aim: the ray within 10° and 1.6 m, or the
@@ -270,7 +270,7 @@ avatars appear, but the night isn't shared.
 | The blanket (2026-11-09) | striped wool in the painting's colours, 0.70 × 0.50 m, fringed at its ends, on the grass at the seat; no collider | `make_blanket.py`, `SN_MeshGen.Blanket`, `SN_Layout.blanket*` |
 | Cypress | Tripo model, 9,401 triangles, 7 m tall, 1.6 m at its widest (no decimation) | `make_tripo.py` |
 | Rock | Tripo model scaled ×1.457 across (its top's area-weighted mean 0.26 m), raised ×1.19 in height for Vincent's seat (`SN_Layout.rockHeightScale`): 1.46 × 0.82 × 0.37 m, its top's mean 0.31 m; a MeshCollider of its own shape | `make_tripo.py`, `SN_Layout` |
-| The rock's keep-off rim (2026-11-09) | an invisible convex prism round the rock (`SN_Hilltop/RockRim`, layer Ignore Raycast, no renderer): its outline seen from above pushed out 3 cm, 1.0 m above the ground (`SN_Layout.rockRim*`). The rig's CharacterController climbs walls up to 0.55 m (measured: its step offset, 0.5, is not scaled with the 0.8 rig), so without it the rig stepped onto the rock from the seat (camera +0.17 m), slid and dropped off. The props pass through it (`SN_Grabbable.IgnoreAlways`); XRI's rays and ground check leave Ignore Raycast out; Vincent has no collider | `SN_MeshGen.RockRim`, `SN_Setup` |
+| The rock's keep-off rim (2026-11-09) | an invisible convex prism round the rock (`SN_Hilltop/RockRim`, layer Ignore Raycast, no renderer): its outline seen from above pushed out 3 cm, 1.0 m above the ground (`SN_Layout.rockRim*`). The rig's CharacterController climbs walls up to 0.55 m (measured: its step offset, 0.5, was not scaled with the 0.8 rig of the time), so without it the rig stepped onto the rock from the seat (camera +0.17 m), slid and dropped off. The props pass through it (`SN_Grabbable.IgnoreAlways`); XRI's rays and ground check leave Ignore Raycast out; Vincent has no collider | `SN_MeshGen.RockRim`, `SN_Setup` |
 | Lantern | base, iron frame, glass (transparent), cap, handle, a wick key that turns as it dims; 628 triangles; the flame two crossed quads in one mesh (`SN_FlameCross`); its box collider a trigger while held or gliding home, and never in contact with the rig's CharacterController or the rock's rim | `make_props.py`, `SN_MeshGen` |
 | Sketchbook, page, charcoal | the sketchbook open to 120° on one cover, the sketch on its page; a torn page with the sketch (both grabbable, on the raised rock, clear of Vincent; placed where physics leaves them asleep and tilted 10° or less): the page 0.73 m from the seat (tilted 8°), the sketchbook at the rock's right end, 0.78 m (no spot within 0.75 m rests; its old spot is under Vincent now); the stick of charcoal in Vincent's right hand (its model only: no physics, not grabbable) | `make_props.py`, `sketch-page.png`, `SN_Layout` |
 | The sky | the night (`sky-night.png`) round the whole dome, mirrored in yaw, from the start; the painting (`sky-painted.png`) on a panel centred at yaw +28°, 112.5° × 75° (pitch −8° to 67°), seen from the seat | `make_textures.py`, `SN_Sky.shader` |

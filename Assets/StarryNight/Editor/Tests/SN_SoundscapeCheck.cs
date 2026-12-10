@@ -31,9 +31,12 @@ namespace InnerFrame.StarryNight.EditorTools
                 stride.Reset(Vector3.zero);
                 for (int i = 0; i < 200; i++) CheckNoStep(stride.Sample(Vector3.zero, 1, true, true), i, checks, "still / pushing against wall");
                 Check(checks.All(line => !line.StartsWith("FAIL")), "held move input without actual rig displacement stays silent");
+                const float S = SN_FootstepDistance.Stride;
+                // strides heard over this many grounded metres, counting the half stride a Reset starts with
+                int Strides(float metres) => (int)((metres + S * .5f) / S);
                 int steps = 0;
                 for (int i = 1; i <= 100; i++) if (stride.Sample(new Vector3(i * .1f, 0, 0), 1, true, true)) steps++;
-                Check(steps == 10, "ten metres of actual grounded movement produce ten strides, including the first half-stride");
+                Check(steps == Strides(10f), $"ten metres of actual grounded movement produce {Strides(10f)} strides of {S} m, including the first half-stride");
                 stride.Reset(Vector3.zero);
                 bool falseStep = false;
                 for (int i = 1; i <= 20; i++) falseStep |= stride.Sample(new Vector3(i * .1f, 0, 0), 1, false, true);
@@ -45,24 +48,24 @@ namespace InnerFrame.StarryNight.EditorTools
                 stride.Reset(Vector3.zero); steps = 0;
                 for (int i = 1; i <= 100; i++)
                     if (stride.Sample(new Vector3(i * .1f, 0, 0), 1, true, i % 2 == 0)) steps++;
-                Check(steps == 5, "intermittent native ground contact counts only five grounded metres without repeatedly erasing the partial stride");
+                Check(steps == Strides(5f), "intermittent native ground contact counts only five grounded metres without repeatedly erasing the partial stride");
                 stride.Reset(Vector3.zero);
-                stride.Sample(new Vector3(.2f, 0, 0), 1, true, true);
+                stride.Sample(new Vector3(.2f * S, 0, 0), 1, true, true);
                 falseStep = false;
                 for (int i = 1; i <= 100; i++)
-                    falseStep |= stride.Sample(new Vector3(.2f + i * .1f, 2, 0), 1, true, false);
-                Check(!falseStep && !stride.Sample(new Vector3(10.3f, 0, 0), 1, true, true),
+                    falseStep |= stride.Sample(new Vector3(.2f * S + i * .1f, 2, 0), 1, true, false);
+                Check(!falseStep && !stride.Sample(new Vector3(.3f * S + 10f, 0, 0), 1, true, true),
                     "ten airborne metres neither play nor accumulate a catch-up footstep on landing");
                 stride.Reset(Vector3.zero);
-                stride.Sample(new Vector3(.4f, 0, 0), 1, true, true);
-                Check(!stride.Sample(new Vector3(.6f, 0, 0), 1, true, false),
+                stride.Sample(new Vector3(.4f * S, 0, 0), 1, true, true);
+                Check(!stride.Sample(new Vector3(.6f * S, 0, 0), 1, true, false),
                     "a stride that would otherwise cross the sound threshold cannot emit while ungrounded");
                 stride.Reset(Vector3.zero);
                 Check(!stride.Sample(new Vector3(8, 0, 0), 1, true, true) && !stride.Sample(new Vector3(8.1f, 0, 0), 1, true, true),
                     "teleport-sized displacement resets accumulated steps without a sound or immediate phantom next step");
                 stride.Reset(Vector3.zero); steps = 0;
                 for (int i = 1; i <= 100; i++) if (stride.Sample(new Vector3(i * .08f, 0, 0), .8f, true, true)) steps++;
-                Check(steps == 10, "the existing 0.8-scaled rig retains the same stride cadence");
+                Check(steps == Strides(10f), "the existing 0.8-scaled rig retains the same stride cadence");
                 bool repeats = false; var seen = new HashSet<int>(); int previous = 0;
                 for (int i = 0; i < 200; i++)
                 {

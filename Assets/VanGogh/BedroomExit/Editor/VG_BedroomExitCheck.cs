@@ -198,10 +198,33 @@ public static class VG_BedroomExitCheck
         var palette = hands.palette.GetComponent<MeshFilter>();
         System.Action<System.Action> ask = w.exit.AskForDoor; System.Action granted = null;
         w.exit.AskForDoor = g => granted = g;   // the door's state authority held back for a second, as a slow network would
+        // the visitor has pushed Chair_Front across his way (0.6 m towards the bed) and lifted a pillow, far from it
+        var pushedChair = GameObject.Find("Chair_Front").transform; var pillow = GameObject.Find("Pillow_Front").transform;
+        Vector3 chairHome = pushedChair.position, chairPushed = chairHome + Vector3.right * 0.6f * door.lossyScale.x, pillowHome = pillow.position, pillowMoved = pillowHome + Vector3.up * 0.3f;
+        pushedChair.position = chairPushed; pillow.position = pillowMoved;
+        Physics.SyncTransforms();
+        var capsule = w.exit.capsule;
+        var hisColliders = w.vincent.GetComponentsInChildren<Collider>(true);
+        bool solidAtTheEasel = capsule != null && capsule.enabled && capsule.gameObject == w.vincent;
         f.card.Buttons[0].GetComponent<UnityEngine.UI.Button>().onClick.Invoke();   // where XRI's click on Follow Vincent lands
         Check(f.Now == VG_ExitFlow.Beat.Walking && !f.card.Shown && !lead.Moving, "Follow Vincent's button: the card goes; on the spot first, he tips his palette up and turns to his way");
-        Run(w, VG_BedroomExit.CarrySeconds + 2f * Dt, () => lead.Moving);
+        Check(solidAtTheEasel && !capsule.enabled && hisColliders.Length == 1 && hisColliders[0] == capsule,
+            $"his capsule (on VG_Vincent's root by the easel, solid until Follow; the only collider in him: {hisColliders.Length}) is off once he sets off: the place he left blocks nobody");
+        bool chairWaited = Vector3.Distance(pushedChair.position, chairPushed) < 0.001f && w.exit.Clearing && w.exit.PutBack.SequenceEqual(new[] { "Chair_Front" });
+        float chairStep = 0f; int chairTicks = 0; bool walkedEarly = false; Vector3 chairWas = pushedChair.position;
+        for (float s = 0f; s < VG_BedroomExit.CarrySeconds + 2f * Dt && !lead.Moving; s += Dt)
+        {
+            Tick(w);
+            float moved = Vector3.Distance(pushedChair.position, chairWas);
+            chairStep = Mathf.Max(chairStep, moved); if (moved > 1e-5f) chairTicks++;
+            chairWas = pushedChair.position;
+            walkedEarly |= lead.Moving && Vector3.Distance(pushedChair.position, chairHome) > 0.001f;
+        }
         Check(lead.Moving && hands.carry >= 1f, $"then he walks, the palette up ({hands.carry:F2})");
+        float chairOff = Vector3.Distance(pushedChair.position, chairHome), pillowOff = Vector3.Distance(pillow.position, pillowMoved);
+        Check(chairWaited && chairOff < 0.001f && !walkedEarly && !w.exit.Clearing && chairTicks >= 30 && chairStep < 0.03f && pillowOff < 0.001f,
+            $"Chair_Front, pushed 0.6 m across his way, glides back where the room had it while he tips his palette up, before his first step: not moved at Follow's click, then {chairTicks} frames of at most {chairStep * 1000f:F1} mm (no jump), {chairOff * 1000f:F1} mm off when he walks; the pillow lifted 0.3 m, far from his way, stays as the visitor left it ({pillowOff * 1000f:F1} mm off); sent back: [{string.Join(", ", w.exit.PutBack)}]");
+        pillow.position = pillowHome; Physics.SyncTransforms();
         float maxSpeed = 0f, offFloor = 0f; var blocked = new HashSet<string>(); Vector3 last = lead.body.position; bool walking = false; float path = 0f;
         var handL = w.anim.GetBoneTransform(HumanBodyBones.LeftHand); var handR = w.anim.GetBoneTransform(HumanBodyBones.RightHand);
         string Hit(Vector3 a, Vector3 b, float r, string what)
@@ -412,6 +435,9 @@ public static class VG_BedroomExitCheck
             earlyGold |= w.flow.Gold != null || w.loads.Count > 0;
         }
         Check(fastest > 0.05f && fastest < 0.25f, $"visitor 2.95 m behind: his fastest travel is {fastest:F3} m/s");
+        w.flow.MenuOpen = () => true; Run(w, 1f, () => false); w.flow.MenuOpen = () => false;   // and the player menu held his walk for a second
+        Check(w.exit.capsule != null && !w.exit.capsule.enabled && Vector3.Distance(w.exit.lead.body.position, w.vincent.transform.position) > 1f,
+            $"his walk held (the menu, the slow visitor, the door not yet this headset's): his capsule by the easel stays off, he is {Vector3.Distance(w.exit.lead.body.position, w.vincent.transform.position):F2} m from it");
         Check(!earlyGold && w.flow.Now == VG_ExitFlow.Beat.Walking && w.exit.Phase == 2 && !w.exit.Owned && granted != null,
             "45 s after Follow, still waiting at the actual shut door; no gold and no load when authority has not arrived");
         granted?.Invoke();
@@ -677,10 +703,12 @@ public static class VG_BedroomExitCheck
         var w = New();
         ToCard(w);
         Vector3 at = w.exit.lead.body.position;
+        bool solidOnArrival = w.exit.capsule != null && w.exit.capsule.enabled;   // a new VG_Vincent (the room entered again, after the Follow above)
         w.flow.card.Buttons[1].GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
         Run(w, 3f, () => false);
         Check(w.backs == 1 && w.flow.Now == VG_ExitFlow.Beat.Leaving && !w.flow.card.Shown && Vector3.Distance(at, w.exit.lead.body.position) < 1e-4f && VG_GoldLight.Active == null && w.loads.Count == 0,
             $"Back to the Gallery's button: the player menu's way back, called {w.backs} time(s); he stays, no gold, no other scene change");
+        Check(solidOnArrival && w.exit.capsule.enabled, "the room entered again: the new Vincent's capsule is on; he stays by his easel after Back, and it stays on");
         UnityEngine.Object.DestroyImmediate(w.cam.gameObject);
     }
 

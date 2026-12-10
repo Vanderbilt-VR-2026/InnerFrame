@@ -11,9 +11,9 @@ namespace InnerFrame.CafeTerrace
     /// </summary>
     public class CT_Layout : ScriptableObject
     {
-        [Header("Scale (as the Bedroom: the rig stays 0.8 and the set, built in real metres, is scaled 0.8, so it feels 1:1)")]
-        public float rigScale = 0.8f;
-        public float worldScale = 0.8f;
+        [Header("Scale (the rig is 1, the player's real height, #233; the set, built in real metres, is scaled by worldScale)")]
+        public float rigScale = 1f;
+        public float worldScale = 1.125f;
         public float eyeHeight = 1.6f;
 
         [Header("Look")]

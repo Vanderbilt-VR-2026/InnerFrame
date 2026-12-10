@@ -78,7 +78,7 @@ namespace InnerFrame.CafeTerrace
             actor.SetParent(cafe.transform, false);
             var pose = cafe.VincentPose;
             actor.SetPositionAndRotation(pose.position, Quaternion.LookRotation(cafe.SpawnPose.position - pose.position));
-            actor.localScale = Vector3.one * (cafe.layout.worldScale / cafe.layout.rigScale);
+            actor.localScale = Vector3.one;   // 1.70 m, as CT_Bootstrap.MeetVincent (#233)
             var figure = Instantiate(model, actor, false);
             var standIns = cafe.World.Find("CT_Placeholders");
             if (standIns != null)

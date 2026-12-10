@@ -300,6 +300,7 @@ namespace InnerFrame.AlmondStudio
                 guides.Build(branches, glow, guideDot);
             }
             else guides.Build(new AS_Branch[0], glow, guideDot);   // the brush's beam only
+            guides.BuildCue(brush.transform, handLetter, new Vector2(0.21f, 0.27f), ink);   // what to take: the letter, then this brush
 
             // the Tripo tree placed by hand in the scene, with its blossoms (Tools > ... > Scatter Blossoms On Selected Tree)
             AS_Blossoms blossoms = null;
@@ -1350,7 +1351,7 @@ namespace InnerFrame.AlmondStudio
                     brushT.SetParent(Game.transform, true);
                     ReturnBrush();
                 }
-                else if (Vector3.Distance(cam.transform.position, brushT.position) <= layout.editorGrabReach)
+                else if (!Game.BrushFollowing && Vector3.Distance(cam.transform.position, brushT.position) <= layout.editorGrabReach)   // not while another player holds it
                 {
                     Game.BrushHeldInEditor = true;
                     brushT.SetParent(cam.transform, false);

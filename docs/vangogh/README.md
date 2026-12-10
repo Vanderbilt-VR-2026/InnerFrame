@@ -19,8 +19,8 @@ October 1888, text-to-speech), and his answer plays from the portrait.
 - In the Painted Bedroom, a 3D Vincent (Tripo model) stands by the left wall with
   an easel, palette and brush, facing where you arrive, and answers the same way.
   He is 1.70 m tall in the room, as in The Starry Night (Cici, 2026-11-17; `VincentScale` in
-  `VanGoghSpawner`, 1.0). The XR rig is scaled 0.8 here as there, so he feels about 2.1 m to you in both;
-  his eyes (1.55 m) are above a standing visitor's (1.28 m). He was 1.40 m before. He was made with Tripo on a paid plan, whose terms give
+  `VanGoghSpawner`, 1.0). The XR rig is at scale 1 here as there (0.8 until #233, when he felt about 2.1 m tall),
+  so you meet him at your own height: his eyes are at 1.55 m. He was 1.40 m before. He was made with Tripo on a paid plan, whose terms give
   paid users the rights to their models (see `docs/ASSETS.md`).
   - **His easel and palette** are Tripo models too (Smart Mesh P2.0 from painted reference images, 2026-10-27), cleaned
     by `Art/Source/VanGogh/Props/clean_easel.py` and `clean_palette.py` (no decimation: 4,727 and 4,884 triangles, one
@@ -307,8 +307,8 @@ On the desktop the mirror counts as held once it has left the wall, not at the c
 ### Test on the Quest
 
 1. Build as usual.
-2. In the room, turn left to find Vincent. The mirror's glass is 1.8–2.3 m up in the room, out of a hand's reach at
-   this rig scale, so take it with the ray.
+2. In the room, turn left to find Vincent. The mirror's glass is 1.8–2.3 m up in the room, at the edge of a
+   standing hand's reach, so take it with the ray if you can't reach it.
 3. Bring it near his face; let go there once.
 4. Check:
    - each stage and line;

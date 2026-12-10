@@ -63,6 +63,7 @@ namespace InnerFrame.AlmondStudio
 
         const string Speaker = "Vincent";
         float offBranchFor, stateTime;
+        int paintedBlossoms;
         bool triggerWas, letterTaken;
         Vector3 endPaintingScale = Vector3.one;
         bool endPaintingScaleRead;
@@ -93,6 +94,7 @@ namespace InnerFrame.AlmondStudio
             foreach (var b in Branches) b.progress = 0f;
             tree?.SetProgress(Branches);
             blossoms?.ResetAll();
+            paintedBlossoms = 0;
             guides.Show(false);
             letterTaken = false;
             invitePhase = 0;
@@ -166,10 +168,9 @@ namespace InnerFrame.AlmondStudio
                     guides.Show(true);
                     break;
                 case AS_State.Done:
-                    // The tree is painted: the story's last stop is complete (Follow Vincent mode). Only finishing
-                    // counts; leaving early from the menu still blooms the tree and reveals the painting, but does not.
-                    InnerFrame.Gallery.GalleryExperience.ReportStoryComplete(gameObject.scene.name);
-                    // the bloom and the petals first; the easel and the film (Follow Vincent) follow (Update)
+                    // Count only manual painting. Early exits can reveal the tree but do not complete this stop.
+                    InnerFrame.Gallery.GalleryExperience.ReportStoryComplete(gameObject.scene.name, paintedBlossoms);
+                    // Bloom and petals first, followed by the easel and the guided ending film in Update.
                     Hint(null);
                     guides.Show(false);
                     Pose(layout.vincentHappyClip);
@@ -299,6 +300,8 @@ namespace InnerFrame.AlmondStudio
             Painting = trigger; BeamEnd = aim.GetPoint(layout.beamLength);
             if (!trigger) return;
             int n = blossoms.Paint(aim, layout.blossomBeamDegrees, layout.blossomBeamMetres);
+            // Count only buds the visitor actually opened, excluding the automatic finale.
+            paintedBlossoms += n;
             if (n > 0) Input.Haptic(0.15f, 0.04f);
             if (blossoms.Fraction >= layout.blossomFinish)
             {

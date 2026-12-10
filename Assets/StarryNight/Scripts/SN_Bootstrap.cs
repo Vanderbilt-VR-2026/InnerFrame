@@ -231,6 +231,9 @@ namespace InnerFrame.StarryNight
             ui.settings = uiSettings;   // before its first call: it builds itself then
             ui.LockToView = false;
             ui.RespectSubtitlePreference = true;
+            var speaker = driver != null ? driver.Head : null;
+            if (speaker != null) ui.BindSpeaker(speaker, .29f);
+            else ui.BindSpeaker(vincent.transform, 1.8f);
             ui.autoStep = false;        // SN_Game steps it, so the tests' clock drives it too
             var beam = Instantiate(beamPrefab, World).GetComponent<SN_Beam>();
             beam.name = "SN_Beam";

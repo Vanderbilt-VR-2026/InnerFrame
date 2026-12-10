@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using InnerFrame.Tutorial;
+using InnerFrame.Gallery;
+using InnerFrame.ArtworkCici;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -24,10 +26,18 @@ public class PlayerMenuPanel : MonoBehaviour
     Canvas canvas;
     Text moveHint, volumeLabel, muteLabel, subtitleLabel, scaleLabel, credit;
     Slider volume;
-    Button smaller, larger, recallDialogue;
+    Button smaller, larger, recallDialogue, centerArtwork;
     string backScene;
     PlayerMenuPage cancelPage;
-    bool built;
+    bool built, isGallery;
+    RectTransform modePicker;
+    readonly Dictionary<GalleryExperience.Mode, Button> modeButtons = new Dictionary<GalleryExperience.Mode, Button>();
+    Text visitStatus, visitList, visitNote, souvenirHint;
+    Button changeMode, enterNow;
+    RawImage souvenir;
+    GalleryPainting almond;
+    public bool IsGalleryModePicker => modePicker != null && modePicker.gameObject.activeInHierarchy;
+    public Camera ViewingCamera => canvas != null ? canvas.worldCamera : null;
     Material overlayMaterial;
     Vector3 openingPosition;
     Quaternion openingRotation;
@@ -37,7 +47,7 @@ public class PlayerMenuPanel : MonoBehaviour
 
     public PlayerMenuPage CurrentPage { get; private set; }
     public bool GalleryAvailable => !string.IsNullOrEmpty(backScene);
-    public bool IsConfirmationPage => CurrentPage == PlayerMenuPage.Gallery || CurrentPage == PlayerMenuPage.Restart || CurrentPage == PlayerMenuPage.Leave;
+    public bool IsConfirmationPage => !IsGalleryModePicker && ((!isGallery && CurrentPage == PlayerMenuPage.Gallery) || CurrentPage == PlayerMenuPage.Restart || CurrentPage == PlayerMenuPage.Leave);
     public string ShownBackLabel => GalleryAvailable ? BackLabel : null;
     public event Action ControlsRequested;
     public event Action DialogueRecallRequested;
@@ -69,7 +79,7 @@ public class PlayerMenuPanel : MonoBehaviour
         transform.SetPositionAndRotation(openingPosition, openingRotation);
         transform.localScale = Vector3.one;
         backScene = back;
-        navigation[PlayerMenuPage.Gallery].interactable = GalleryAvailable;
+        navigation[PlayerMenuPage.Gallery].interactable = isGallery || GalleryAvailable;
         moveHint.text = desktop ? "M to close" : ControlsCatalog.MoveMenu;
         credit.text = InnerFrame.Entrance.EntranceAudioDirector.MusicCredit(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name) ?? "";
         gameObject.SetActive(true);
@@ -110,6 +120,9 @@ public class PlayerMenuPanel : MonoBehaviour
     {
         if (!built) return;
         IsQuickAudio = compact;
+        if (modePicker != null) modePicker.gameObject.SetActive(false);
+        canvasRect.Find("Close").gameObject.SetActive(true);
+        ((RectTransform)canvasRect.Find("Corner Star")).anchoredPosition = new Vector2(375, -194);
         canvasRect.sizeDelta = compact ? new Vector2(350, 220) : new Vector2(W, H);
         ((RectTransform)canvasRect.Find("Gallery Frame")).sizeDelta = canvasRect.sizeDelta;
         var title = (RectTransform)canvasRect.Find("Title Bar (grab to move)");
@@ -130,16 +143,18 @@ public class PlayerMenuPanel : MonoBehaviour
 
     public void SelectPage(PlayerMenuPage page)
     {
-        if (!built || (page == PlayerMenuPage.Gallery && !GalleryAvailable)) return;
+        if (!built || (page == PlayerMenuPage.Gallery && !isGallery && !GalleryAvailable)) return;
+        if (IsGalleryModePicker) SetQuickAudio(false);
         if (!IsConfirmationPage) cancelPage = CurrentPage;
         CurrentPage = page;
+        if (isGallery && page == PlayerMenuPage.Gallery) RefreshVisit();
         foreach (var pair in pages) pair.Value.gameObject.SetActive(pair.Key == page);
         foreach (var pair in navigation)
         {
-            var label = pair.Value.GetComponentInChildren<Text>();
+            var label = pair.Value.GetComponentInChildren<Text>(true);
             label.color = pair.Key == page ? MenuLook.Star : pair.Value.interactable ? MenuLook.Text : MenuLook.Muted;
-            pair.Value.transform.Find("Selected").gameObject.SetActive(pair.Key == page && pair.Key != PlayerMenuPage.Gallery);
-            var icon = pair.Value.GetComponentInChildren<PlayerMenuShortcutIcon>();
+            pair.Value.transform.Find("Selected").gameObject.SetActive(pair.Key == page && (isGallery || pair.Key != PlayerMenuPage.Gallery));
+            var icon = pair.Value.GetComponentInChildren<PlayerMenuShortcutIcon>(true);
             if (icon != null) icon.color = label.color;
         }
         RefreshPreferences();
@@ -159,8 +174,11 @@ public class PlayerMenuPanel : MonoBehaviour
 
     void LateUpdate()
     {
+        if (isGallery && !IsGalleryModePicker && CurrentPage == PlayerMenuPage.Gallery && !souvenir.enabled && almond != null)
+            TryShowSouvenir();
         foreach (var button in confirmations) button.interactable = !SceneFader.IsFading;
         if (recallDialogue != null) recallDialogue.interactable = !SceneFader.IsFading && VG_DialogueUI.CanRecallCurrentScene;
+        if (centerArtwork != null) centerArtwork.interactable = !SceneFader.IsFading && GalleryDetailPlacement.CanRecall;
     }
 
     void RefreshPreferences()
@@ -176,11 +194,13 @@ public class PlayerMenuPanel : MonoBehaviour
         smaller.interactable = PlayerMenuPreferences.MenuScale > .851f;
         larger.interactable = PlayerMenuPreferences.MenuScale < 1.149f;
         recallDialogue.interactable = !SceneFader.IsFading && VG_DialogueUI.CanRecallCurrentScene;
+        if (centerArtwork != null) centerArtwork.interactable = !SceneFader.IsFading && GalleryDetailPlacement.CanRecall;
     }
 
     void Build(Camera camera)
     {
         PlayerMenuPreferences.Initialize();
+        isGallery = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == PaintingNames.Gallery;
         canvasRect = Rect(transform, "Canvas", Vector2.zero, new Vector2(W, H));
         canvas = canvasRect.gameObject.AddComponent<Canvas>();
         canvas.sortingOrder = 205;
@@ -206,9 +226,11 @@ public class PlayerMenuPanel : MonoBehaviour
         for (int i = 0; i < Labels.Length; i++)
         {
             var page = (PlayerMenuPage)i;
-            var button = ButtonAt(canvasRect, "Nav " + page, Labels[i], new Vector2(-264, 137 - i * 52), new Vector2(235, 44), () => SelectPage(page));
+            bool visit = isGallery && page == PlayerMenuPage.Gallery;
+            string labelText = visit ? "My Visit" : Labels[i];
+            var button = ButtonAt(canvasRect, visit ? "My Visit" : "Nav " + page, labelText, new Vector2(-264, 137 - i * 52), new Vector2(235, 44), () => SelectPage(page));
             navigation.Add(page, button);
-            if (page == PlayerMenuPage.Gallery)
+            if (!visit && page == PlayerMenuPage.Gallery)
             {
                 var icon = Rect(button.transform, "Original Gallery Icon", new Vector2(-99, 0), new Vector2(22, 22))
                     .gameObject.AddComponent<PlayerMenuShortcutIcon>();
@@ -221,13 +243,18 @@ public class PlayerMenuPanel : MonoBehaviour
             selected.gameObject.SetActive(false);
             var root = Rect(canvasRect, "Page " + page, new Vector2(143, -4), new Vector2(450, 332));
             pages.Add(page, root);
-            Label(root, Labels[i], new Vector2(0, 145), new Vector2(450, 42), 27, TextAnchor.MiddleLeft);
+            Label(root, labelText, new Vector2(0, 145), new Vector2(450, 42), 27, TextAnchor.MiddleLeft);
         }
 
         BuildControls(pages[PlayerMenuPage.Controls]);
         BuildAudio(pages[PlayerMenuPage.Audio]);
         BuildSettings(pages[PlayerMenuPage.Settings]);
-        BuildConfirmation(PlayerMenuPage.Gallery, "Return to the Gallery?", "Leave this painting and return to the Gallery.", "Return");
+        if (isGallery)
+        {
+            BuildGalleryModes();
+            BuildVisit(pages[PlayerMenuPage.Gallery]);
+        }
+        else BuildConfirmation(PlayerMenuPage.Gallery, "Return to the Gallery?", "Leave this painting and return to the Gallery.", "Return");
         BuildConfirmation(PlayerMenuPage.Restart, "Restart this scene?", "Start the current scene again.", "Restart");
         BuildConfirmation(PlayerMenuPage.Leave, "Leave the experience?", "Choose Leave to exit this experience.", "Leave");
         moveHint = Label(canvasRect, "", new Vector2(-40, -190), new Vector2(680, 26), 14, TextAnchor.MiddleCenter);
@@ -241,6 +268,167 @@ public class PlayerMenuPanel : MonoBehaviour
         SelectPage(PlayerMenuPage.Controls);
     }
 
+    // The arrival picker uses the existing world canvas, grip tab, overlay, XR raycaster,
+    // menu scale and close-frame input guard. No duplicate event system or scene canvas.
+    public void ShowGalleryModes()
+    {
+        if (!isGallery || modePicker == null || SceneFader.IsFading) return;
+        SetQuickAudio(false);
+        foreach (var pair in pages) pair.Value.gameObject.SetActive(false);
+        foreach (var button in navigation.Values) button.gameObject.SetActive(false);
+        canvasRect.Find("Column Divider").gameObject.SetActive(false);
+        canvasRect.Find("Close").gameObject.SetActive(GalleryExperience.HasChosen);
+        moveHint.gameObject.SetActive(false);
+        credit.gameObject.SetActive(false);
+        canvasRect.sizeDelta = new Vector2(W, 380);
+        ((RectTransform)canvasRect.Find("Gallery Frame")).sizeDelta = canvasRect.sizeDelta;
+        var title = (RectTransform)canvasRect.Find("Title Bar (grab to move)");
+        title.anchoredPosition = new Vector2(-284, 190);
+        title.Find("Text Menu").GetComponent<Text>().text = "Gallery";
+        ((RectTransform)canvasRect.Find("Close")).anchoredPosition = new Vector2(375, 155);
+        ((RectTransform)canvasRect.Find("Corner Star")).anchoredPosition = new Vector2(375, -159);
+        modePicker.gameObject.SetActive(true);
+        HighlightMode(GalleryExperience.HasChosen ? GalleryExperience.Selected : GalleryExperience.Mode.Guided);
+    }
+
+    void BuildGalleryModes()
+    {
+        modePicker = Rect(canvasRect, "Gallery mode picker", Vector2.zero, new Vector2(W, 380));
+        Label(modePicker, "Choose Your Experience", new Vector2(0, 116), new Vector2(710, 58), 34, TextAnchor.MiddleCenter);
+        AddModeChoice(GalleryExperience.Mode.Guided, "Follow Vincent", "Follow the golden trail through Vincent’s story.", 33);
+        AddModeChoice(GalleryExperience.Mode.Free, "Explore Freely", "Explore the paintings at your own pace.", -56);
+        var footer = Label(modePicker, "You can change modes in the Menu at any time.",
+            new Vector2(0, -140), new Vector2(700, 36), 17, TextAnchor.MiddleCenter);
+        footer.color = MenuLook.Muted;
+        modePicker.gameObject.SetActive(false);
+    }
+
+    void AddModeChoice(GalleryExperience.Mode mode, string label, string description, float y)
+    {
+        var button = ButtonAt(modePicker, label, label, new Vector2(-198, y), new Vector2(344, 60), () =>
+        {
+            if (!IsGalleryModePicker || SceneFader.IsFading) return;
+            VG_PanelInteraction.Consume();
+            GalleryExperience.Select(mode);
+            Hide();
+        });
+        modeButtons.Add(mode, button);
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        var words = button.GetComponentInChildren<Text>();
+        words.fontSize = 25;
+        words.rectTransform.anchoredPosition = new Vector2(8, 0);
+        Picture(button.transform, "Focus star", MenuLook.StarSprite, new Vector2(-126, 0), new Vector2(25, 25));
+        var trigger = button.gameObject.AddComponent<EventTrigger>();
+        var hover = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        hover.callback.AddListener(_ => HighlightMode(mode));
+        trigger.triggers.Add(hover);
+        var divider = Rect(modePicker, "Mode divider", new Vector2(8, y), new Vector2(1, 60)).gameObject.AddComponent<Image>();
+        divider.color = new Color(1, .83f, .35f, .65f);
+        divider.raycastTarget = false;
+        var details = Label(modePicker, description, new Vector2(206, y), new Vector2(342, 78), 20, TextAnchor.MiddleLeft);
+        details.horizontalOverflow = HorizontalWrapMode.Wrap;
+    }
+
+    void HighlightMode(GalleryExperience.Mode focus)
+    {
+        foreach (var pair in modeButtons)
+        {
+            bool active = pair.Key == focus;
+            pair.Value.GetComponentInChildren<Text>().color = active ? MenuLook.Star : MenuLook.Text;
+            pair.Value.transform.Find("Focus star").gameObject.SetActive(active);
+        }
+    }
+
+    void BuildVisit(RectTransform page)
+    {
+        visitStatus = Label(page, "", new Vector2(0, 102), new Vector2(450, 32), 18, TextAnchor.MiddleLeft);
+        visitStatus.color = MenuLook.Star;
+        visitList = Label(page, "", new Vector2(0, 11), new Vector2(450, 138), 17, TextAnchor.MiddleLeft);
+        visitList.lineSpacing = 1.25f;
+        visitNote = Label(page, "", new Vector2(0, -87), new Vector2(450, 58), 15, TextAnchor.MiddleLeft);
+        visitNote.horizontalOverflow = HorizontalWrapMode.Wrap;
+        souvenir = Rect(page, "Almond Blossom souvenir", new Vector2(146, 11), new Vector2(155, 122))
+            .gameObject.AddComponent<RawImage>();
+        souvenir.raycastTarget = false;
+        souvenir.enabled = false;
+        souvenirHint = Label(page, "See the last frame\nin the Gallery to\nreveal your painting.",
+            new Vector2(146, 11), new Vector2(171, 122), 15, TextAnchor.MiddleCenter);
+        souvenirHint.color = MenuLook.Muted;
+        changeMode = ButtonAt(page, "Change mode", "Change mode", new Vector2(-118, -145), new Vector2(212, 43),
+            () => { VG_PanelInteraction.Consume(); ShowGalleryModes(); });
+        enterNow = ButtonAt(page, "Enter now", "Enter now", new Vector2(118, -145), new Vector2(212, 43), () =>
+        {
+            string scene = GalleryExperience.NextStop;
+            if (GalleryExperience.Selected != GalleryExperience.Mode.Guided || string.IsNullOrEmpty(scene)
+                || SceneFader.IsFading || !Application.CanStreamedLevelBeLoaded(scene)) return;
+            VG_PanelInteraction.Consume();
+            SceneFader.Instance.FadeToScene(scene);
+            if (SceneFader.IsFading) Hide();
+        });
+    }
+
+    void RefreshVisit()
+    {
+        bool complete = GalleryExperience.AllComplete;
+        bool guided = GalleryExperience.Selected == GalleryExperience.Mode.Guided;
+        string next = GalleryExperience.NextStop;
+        string count = GalleryExperience.CompletedCount + " / " + GalleryExperience.StopCount;
+        visitStatus.text = (complete ? "Souvenir" : guided ? "Follow Vincent" : "Explore Freely") + "    ·    " + count;
+        var lines = new List<string>();
+        if (complete)
+        {
+            foreach (var scene in GalleryExperience.CompletionOrder)
+                lines.Add((lines.Count + 1).ToString("00") + "   " + PaintingNames.Title(scene));
+        }
+        else
+        {
+            var order = VG_StoryOrder.Load();
+            if (order != null)
+                foreach (var stop in order.stops)
+                {
+                    if (!stop.ready) continue;
+                    bool done = GalleryExperience.IsComplete(stop.scene);
+                    string name = stop.scene == PaintingNames.AlmondStudio && !done ? "Window in the Studio" : PaintingNames.Title(stop.scene);
+                    string status = done ? "Complete" : guided && next == stop.scene ? "Next stop" : "To explore";
+                    lines.Add(name + "   ·   " + status);
+                }
+        }
+        visitList.text = string.Join("\n", lines);
+        int n = GalleryExperience.PaintedBlossoms;
+        visitNote.text = complete ? (n > 0 ? $"Your brush opened {n} " + (n == 1 ? "blossom." : "blossoms.") :
+            "Thank you for painting with Vincent.") :
+            guided && next == "PaintedBedroom" && !GalleryExperience.PortraitSeen && FindAnyObjectByType<GalleryVisitGuide>() is GalleryVisitGuide guide && guide.GuidingToPortrait ?
+                "Look at Vincent’s self-portrait, then follow the gold to The Bedroom. Enter now skips the portrait." :
+            guided ? "Follow the golden trail to your next painting." :
+            "Finish each activity to collect your souvenir.";
+        bool shortcut = !complete && guided && !string.IsNullOrEmpty(next);
+        enterNow.gameObject.SetActive(shortcut);
+        changeMode.GetComponent<RectTransform>().anchoredPosition = new Vector2(shortcut ? -118 : 0, -145);
+        souvenir.enabled = false;
+        souvenirHint.gameObject.SetActive(complete);
+        almond = null;
+        if (!complete) return;
+        foreach (var art in FindObjectsByType<GalleryPainting>(FindObjectsSortMode.None))
+            if (art.blankUntilPainted && art.gameObject.scene == gameObject.scene) { almond = art; break; }
+        TryShowSouvenir();
+    }
+
+    void TryShowSouvenir()
+    {
+        // The blank frame's reveal must finish before the souvenir can display its texture.
+        if (almond == null || almond.Blank || almond.canvas == null ||
+            PlayerPrefs.GetInt(PaintingNames.AlmondRevealedPref, 0) != 1) return;
+        var material = almond.canvas.sharedMaterial;
+        if (material == null) return;
+        var art = material.HasProperty("_BaseMap") ? material.GetTexture("_BaseMap") : material.mainTexture;
+        if (art == null || art == Texture2D.whiteTexture) return;
+        souvenir.texture = art;
+        float aspect = art.width / (float)art.height;
+        souvenir.rectTransform.sizeDelta = new Vector2(Mathf.Min(155, 122 * aspect), Mathf.Min(122, 155 / aspect));
+        souvenirHint.gameObject.SetActive(false);
+        souvenir.enabled = true;
+    }
+
     void BuildControls(RectTransform page)
     {
         string[] names = { "Move", "Snap Turn", "Teleport", "Interact" };
@@ -251,9 +439,19 @@ public class PlayerMenuPanel : MonoBehaviour
             Label(page, bindings[i], new Vector2(70, 83 - i * 34), new Vector2(300, 28), 17, TextAnchor.MiddleRight);
         }
         ButtonAt(page, "Open controller guide", "Open controller guide", new Vector2(0, -65), new Vector2(450, 42), () => ControlsRequested?.Invoke());
-        recallDialogue = ButtonAt(page, "Bring dialogue here", "Bring dialogue here", new Vector2(0, -112), new Vector2(450, 38),
+        recallDialogue = ButtonAt(page, "Show last dialogue", "Show last dialogue", new Vector2(0, -112), new Vector2(450, 38),
             () => DialogueRecallRequested?.Invoke());
-        ButtonAt(page, "Show hidden panels", "Show hidden panels", new Vector2(0, -157), new Vector2(450, 34), () => { Hide(); VG_PanelInteraction.RestoreDismissed(); });
+        // The same Controls page opens from the left Menu button or desktop M.
+        // Split only the Gallery's bottom row, keeping caption recall independent.
+        bool gallery = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == PaintingNames.Gallery;
+        ButtonAt(page, "Show hidden panels", "Show hidden panels", new Vector2(gallery ? -116 : 0, -157),
+            new Vector2(gallery ? 218 : 450, 34), () => { Hide(); VG_PanelInteraction.RestoreDismissed(); });
+        if (gallery)
+            centerArtwork = ButtonAt(page, "Center artwork", "Center artwork", new Vector2(116, -157),
+                new Vector2(218, 34), () =>
+                {
+                    if (GalleryDetailPlacement.RecallOpen(canvas.worldCamera)) Hide();
+                });
     }
 
     void BuildAudio(RectTransform page)

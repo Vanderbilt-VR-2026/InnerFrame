@@ -19,6 +19,8 @@ door filled a plain round arch.
 
 Open `Assets/Scenes/Gallery.unity` and press Play (XR Device Simulator) or build with the Android profile.
 
+On first arrival, choose **Follow Vincent** to follow the gold to Vincent’s self-portrait and then to the next unfinished painting, or **Explore Freely** to browse without a trail. In the Gallery, **Menu → My Visit** lets you change mode or review progress. See [Choosing a Gallery visit](../gallery-welcome/README.md).
+
 ## Layout (Unity coordinates)
 
 **One source of truth: `Assets/Art/Gallery/Layout/GalleryLayout.asset`** (class `Assets/Art/Gallery/Scripts/GalleryLayout.cs`).

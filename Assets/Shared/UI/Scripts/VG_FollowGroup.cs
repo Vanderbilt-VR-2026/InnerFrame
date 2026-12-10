@@ -15,6 +15,7 @@ public class VG_FollowGroup : MonoBehaviour
     public Vector2 ViewSize { get; private set; }
     public Canvas DisplayCanvas { get; private set; }
     public VG_DialogueBox DialogueBox { private get; set; }
+    internal VG_DialogueUI SpeechOwner { get; set; }
     public bool Placed { get; private set; }
 
     public void CreateLayout(VG_DialogueSettings style)
@@ -48,6 +49,13 @@ public class VG_FollowGroup : MonoBehaviour
     public void Snap() { Placed = false; Step(0f); }
 
     public void Step(float dt)
+    {
+        PlaceCanvas();
+        // After animation/IK, re-project only the speech bubble. Hints retain their world pose.
+        if (SpeechOwner != null) SpeechOwner.PositionSpeaker();
+    }
+
+    void PlaceCanvas()
     {
         if (settings == null || DisplayCanvas == null) return;
         var camera = head != null ? head.GetComponent<Camera>() : Camera.main;

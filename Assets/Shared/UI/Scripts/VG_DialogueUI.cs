@@ -4,8 +4,8 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
-/// The dialogue UI for any scene (Cici's concepts V1-V3, 2026-11-04): a speaker's words in a dark box with their name
-/// on a tab, and a hint above it with a title and one line, both anchored in the world when opened
+/// The dialogue UI for any scene. Vincent's words follow his speaker anchor. Hints and unbound
+/// reading panels keep their own world placement. Subtitles and hints are separately dismissible
 /// and drawn over the room. Put Assets/Shared/UI/Prefabs/VG_DialogueUI.prefab in a scene with a main camera, give it a
 /// VG_DialogueSettings asset, and call Say, Clear and SetHint. It plays no sound: the caller plays the voice, and sets
 /// Voice so the pages keep its time.
@@ -21,6 +21,37 @@ public class VG_DialogueUI : MonoBehaviour
     void OnDisable() => activeViews.Remove(this);
     const float FadeSeconds = 0.2f;   // the box and the hint fade in and out
 
+    public const float SpeechLinger = 1.5f;
+    public const float SpeechFade = .4f;
+    public Transform SpeakerAnchor { get; private set; }
+    public bool FollowingSpeaker => SpeakerAnchor != null && RespectSubtitlePreference && !detached && !WordsDismissed
+        && words != null && words.gameObject.activeInHierarchy;
+    internal bool ChoiceVisible { get; set; }
+    float speakerOffset;
+    float linger = float.PositiveInfinity;
+    bool detached;
+    Transform initialEye;
+
+    /// <summary>Bind before the first layout request. Only the spoken words follow this world-space
+    /// point. Offsets are vertical metres, independent of the orientation of a moving head bone.</summary>
+    public void BindSpeaker(Transform anchor, float verticalOffset = 0f)
+    {
+        SpeakerAnchor = anchor;
+        speakerOffset = verticalOffset;
+        detached = false;
+        PositionSpeaker();
+    }
+
+    /// <summary>Vincent's humanoid head, or the supplied world-space marker for a stand-in.</summary>
+    public void BindVincent(Transform actor, Transform fallback, float fallbackOffset)
+    {
+        var animator = actor != null ? actor.GetComponentInChildren<Animator>(true) : null;
+        var bone = animator != null && animator.avatar != null && animator.avatar.isValid && animator.isHuman
+            ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+        if (bone != null) BindSpeaker(bone, .29f);
+        else BindSpeaker(fallback, fallbackOffset);
+    }
+
     [Tooltip("This scene's placement and look. Set it before the first Say or SetHint.")] public VG_DialogueSettings settings;
     [Tooltip("Set by VanGoghAssetSetup.")] public Font font;
     [Tooltip("Set by VanGoghAssetSetup.")] public Sprite box, nameTab, hintPlate, star, starRing, key;
@@ -29,7 +60,11 @@ public class VG_DialogueUI : MonoBehaviour
     /// <summary>The voice playing the line: while it plays the line's clip, its own time turns the pages.</summary>
     public AudioSource Voice { get; set; }
     /// <summary>The eye used for initial placement and pointer projection; null: the main camera.</summary>
-    public Transform Head { get { Build(); return follow.head; } set { Build(); follow.head = value; } }
+    public Transform Head
+    {
+        get => follow != null ? follow.head : initialEye;
+        set { initialEye = value; if (follow != null) follow.head = value; }
+    }
     /// <summary>The caller's utterance is active, from Say until EndSpeech or Clear. A retained caption is not ongoing speech:
     /// animation and tutorial priority must not remain busy while the reader keeps the last words open.</summary>
     public bool IsSpeaking => utteranceActive;
@@ -45,8 +80,8 @@ public class VG_DialogueUI : MonoBehaviour
     }
     /// <summary>True for a guide opened from the player menu itself.</summary>
     public bool ShowWhileMenuOpen { get; set; }
-    /// <summary>Opt-in for spoken dialogue captions: respects the subtitle preference and retains the last words
-    /// after speech ends, until dismissed or replaced. Temporary hints and tutorials keep their existing lifetimes.</summary>
+    /// <summary>Opt-in for spoken captions. Retain the last words for recall even after they fade.
+    /// Temporary hints and tutorials keep their existing lifetimes.</summary>
     public bool RespectSubtitlePreference { get; set; }
     /// <summary>Optional owner close (full guide or first-use prompt). Ordinary captions dismiss only their words.</summary>
     public System.Action CloseRequested { get; set; }
@@ -54,7 +89,7 @@ public class VG_DialogueUI : MonoBehaviour
     public bool HintDismissed { get; private set; }
     /// <summary>A current spoken caption, including retained or deliberately dismissed words. Queries do not
     /// build a panel or restore tutorials. Menu temporarily hiding the canvas does not expire its caption.</summary>
-    public bool HasRecallableSpokenWords => isActiveAndEnabled && RespectSubtitlePreference && !ShowWhileMenuOpen
+    public bool HasRecallableSpokenWords => isActiveAndEnabled && !ChoiceVisible && RespectSubtitlePreference && !ShowWhileMenuOpen
         && CloseRequested == null && PlayerMenuPreferences.Subtitles && paging != null && paging.Showing && paging.Pages.Count > 0;
     /// <summary>Actual caption visibility, distinct from speech/audio activity and recall eligibility.</summary>
     public bool SpokenWordsVisible => isActiveAndEnabled && RespectSubtitlePreference && !WordsDismissed
@@ -92,7 +127,13 @@ public class VG_DialogueUI : MonoBehaviour
         Build();
         if (string.IsNullOrEmpty(text)) { Clear(); return; }
         if (!paging.Showing && !hintShown) follow.Snap();
-        if (!continuePresentation) WordsDismissed = false;
+        if (!continuePresentation)
+        {
+            if (detached) VG_PanelInteraction.CancelMovesFor(dialogue.transform);
+            detached = false;
+            WordsDismissed = false;
+        }
+        linger = float.PositiveInfinity;
         this.clip = clip;
         utteranceActive = true;
         lastUtterance = ++utteranceSequence;
@@ -101,9 +142,14 @@ public class VG_DialogueUI : MonoBehaviour
         paging.Show(text, clip != null ? clip.length : 0f, size, size, VG_DialogueBox.MostLines, 0, RespectSubtitlePreference);
     }
 
-    /// <summary>Ends the utterance without cutting off reading. Spoken subtitles stay until the reader closes them
-    /// or the next line appears; non-caption presenters keep the usual one-second linger.</summary>
-    public void EndSpeech() { Build(); utteranceActive = false; paging.End(RespectSubtitlePreference); }
+    /// <summary>Repeated end notifications cannot reset the countdown. Paging keeps the last line for recall.</summary>
+    public void EndSpeech()
+    {
+        Build();
+        if (utteranceActive && SpeakerAnchor != null && RespectSubtitlePreference) linger = SpeechLinger;
+        utteranceActive = false;
+        paging.End(RespectSubtitlePreference);
+    }
 
     /// <summary>Explicitly clears the words, retaining the existing short fade for scene transitions and other
     /// presentation changes. Use EndSpeech for normal narration completion, so the reader can keep the caption.</summary>
@@ -124,11 +170,14 @@ public class VG_DialogueUI : MonoBehaviour
     public void RestoreDismissed()
     {
         if (!WordsDismissed && !HintDismissed) return;
+        bool restoreHint = HintDismissed;
+        if (WordsDismissed) linger = float.PositiveInfinity;
         WordsDismissed = HintDismissed = false;
-        if (follow != null) follow.Snap();
+        // Recalling only Vincent's words must not pull a separate hint toward the viewer.
+        if (follow != null && (SpeakerAnchor == null || (restoreHint && !detached))) follow.Snap();
     }
 
-    /// <summary>Moves only the current scene's latest spoken caption in front of the supplied eye, once.
+    /// <summary>Restores the latest caption over its speaker. An unbound reader uses the supplied eye.
     /// A deliberate recall may restore its dismissed words, but never changes hints, paging, sound or progress.
     /// Returns the number recalled (zero or one); Subtitles off is respected.</summary>
     public static int RecallCurrentScene(Transform eyes)
@@ -137,18 +186,27 @@ public class VG_DialogueUI : MonoBehaviour
         var view = CurrentSceneCaption();
         if (view == null) return 0;
         var canvas = view.follow.DisplayCanvas;
-        VG_PanelInteraction.CancelMovesFor(canvas.transform);
+        bool bound = view.SpeakerAnchor != null;
+        var target = bound ? view.dialogue.transform : canvas.transform;
+        VG_PanelInteraction.CancelMovesFor(target);
+        view.detached = false;
+        view.linger = float.PositiveInfinity;
         view.follow.head = eyes;
-        view.follow.ReleaseView();
-        view.follow.Snap(); // Marks placement complete so subsequent head movement cannot move it.
-        Vector3 up = Vector3.ProjectOnPlane(Vector3.up, eyes.forward);
-        if (up.sqrMagnitude < .001f) up = Vector3.ProjectOnPlane(eyes.up, eyes.forward);
-        var rotation = Quaternion.LookRotation(eyes.forward, up.normalized);
-        canvas.transform.rotation = rotation;
-        // The caption's top edge is the layout origin. Position its visible centre, not that edge.
-        var panel = (RectTransform)view.dialogue.transform.Find("Panel");
-        var centre = eyes.position + eyes.forward - rotation * Vector3.up * .15f;
-        canvas.transform.position += centre - panel.TransformPoint(panel.rect.center);
+        if (!bound || !view.follow.Placed) view.follow.Snap();
+        if (bound)
+        {
+            view.PositionAboveSpeaker(target, view.BoxHeight, eyes);
+        }
+        else
+        {
+            Vector3 up = Vector3.ProjectOnPlane(Vector3.up, eyes.forward);
+            if (up.sqrMagnitude < .001f) up = Vector3.ProjectOnPlane(eyes.up, eyes.forward);
+            var rotation = Quaternion.LookRotation(eyes.forward, up.normalized);
+            target.rotation = rotation;
+            var panel = (RectTransform)view.dialogue.transform.Find("Panel");
+            var centre = eyes.position + eyes.forward - rotation * Vector3.up * .15f;
+            target.position += centre - panel.TransformPoint(panel.rect.center);
+        }
         canvas.worldCamera = eyes.GetComponent<Camera>();
         canvas.enabled = true;
         canvas.gameObject.SetActive(true);
@@ -205,21 +263,55 @@ public class VG_DialogueUI : MonoBehaviour
 
     void Update() { if (autoStep) Step(Time.deltaTime); }
 
-    /// <summary>One frame: pages and fades. Placement changes only when explicitly opened or dragged.</summary>
+    // The star sits over the speaker. Keep its bearing when a distant actor would put × beyond
+    // the interaction ray. Only move the words, leaving any simultaneous hint where it opened.
+    internal void PositionSpeaker()
+    {
+        if (!FollowingSpeaker || follow == null) return;
+        var eye = follow.head != null ? follow.head : follow.DisplayCanvas.worldCamera != null
+            ? follow.DisplayCanvas.worldCamera.transform : Camera.main != null ? Camera.main.transform : null;
+        PositionAboveSpeaker(dialogue.transform, BoxHeight, eye);
+    }
+
+    // Choices share the same bearing even if the scene has disabled the voice presenter.
+    internal void PositionAboveSpeaker(Transform target, float height, Transform eye)
+    {
+        if (eye == null || SpeakerAnchor == null || target == null) return;
+        Vector3 delta = SpeakerAnchor.position + Vector3.up * speakerOffset - eye.position;
+        if (delta.sqrMagnitude < .0001f) return;
+        var direction = delta.normalized;
+        var up = Vector3.ProjectOnPlane(Vector3.up, direction);
+        if (up.sqrMagnitude < .001f) up = Vector3.ProjectOnPlane(eye.up, direction);
+        var rotation = Quaternion.LookRotation(direction, up.normalized);
+        var bottom = eye.position + direction * Mathf.Clamp(delta.magnitude, .94f, 1.30f);
+        target.SetPositionAndRotation(bottom + rotation * Vector3.up * height, rotation);
+    }
+
+    /// <summary>One frame: pages, fades and speaker placement, also available to simulation clocks.</summary>
     public void Step(float dt)
     {
         Build();
         paging.Step(dt, Voice != null && clip != null && Voice.isPlaying && Voice.clip == clip ? Voice.time : (float?)null);
         bool allowed = ShowWhileMenuOpen || !PlayerMenu.ModalOpen;
         // Hiding subtitles does not end paging or speech priority; hints remain independent.
-        Fade(words, paging.Showing && !WordsDismissed && allowed && (!RespectSubtitlePreference || PlayerMenuPreferences.Subtitles), dt, FadeSeconds);
+        bool visible = paging.Showing && !ChoiceVisible && !WordsDismissed && allowed && (!RespectSubtitlePreference || PlayerMenuPreferences.Subtitles);
+        float held = Mathf.Min(dt, linger);
+        linger = Mathf.Max(0f, linger - dt);
+        if (linger > 0f || held > 0f) Fade(words, visible, held, FadeSeconds);
+        if (linger <= 0f) Fade(words, false, dt - held, SpeechFade);
         Fade(hintGroup, hintShown && !HintDismissed && allowed, dt, settings.hintFadeIn > 0f ? settings.hintFadeIn : FadeSeconds);
         follow.PlaceAutomatically = FollowHead;
         if (!FollowHead) follow.ReleaseView();
         follow.DisplayCanvas.gameObject.SetActive(words.gameObject.activeSelf || hintGroup.gameObject.activeSelf);
+        if (FollowingSpeaker && !follow.Placed) follow.Step(0f);
+        else PositionSpeaker();
     }
 
-    void OnDestroy() { if (onTop != null) Destroy(onTop); }
+    void OnDestroy()
+    {
+        if (onTop == null) return;
+        if (Application.isPlaying) Destroy(onTop); else DestroyImmediate(onTop);
+    }
 
     // Built on first use, so the settings can be set after Instantiate. Laid out at VG_UI.UnitsPerMetre and scaled down.
     void Build()
@@ -227,19 +319,34 @@ public class VG_DialogueUI : MonoBehaviour
         if (paging != null) return;
         follow = gameObject.AddComponent<VG_FollowGroup>();
         follow.CreateLayout(settings);
+        follow.head = initialEye;
+        follow.SpeechOwner = this;
         follow.FitDialogueLayout = true;
         follow.LockToView = lockToView;
         onTop = VG_UI.NewOverlayMaterial("Vincent dialogue overlay");
-        dialogue = VG_DialogueBox.Make(follow.Layout, settings, font, box, nameTab, starRing, star, onTop);
+        bool overhead = SpeakerAnchor != null && RespectSubtitlePreference;
+        dialogue = VG_DialogueBox.Make(follow.Layout, settings, font, box, nameTab, starRing, star, onTop, overhead);
         follow.DialogueBox = dialogue;
         hint = VG_Hint.Make(follow.Layout, VG_DialogueBox.Above, settings, font, hintPlate, star, key, onTop);
         paging = new VG_Paging(dialogue.Labels, dialogue.TextWidth, settings.wordsColour);
         paging.Resize = lines => { dialogue.More = paging.Current < paging.Pages.Count - 1; dialogue.Lines(lines); };
         words = Hidden(dialogue.gameObject);
         hintGroup = Hidden(hint.gameObject);
-        VG_PanelInteraction.Attach((RectTransform)dialogue.transform.Find("Panel"), follow.DisplayCanvas.transform, DisplayCanvas, DismissWords)
-            .WithWholeFaceGrip((RectTransform)dialogue.transform.Find("NameTab"));
-        VG_PanelInteraction.Attach((RectTransform)hint.transform.Find("Plate"), follow.DisplayCanvas.transform, DisplayCanvas, DismissHint)
+        var panel = (RectTransform)dialogue.transform.Find("Panel");
+        var interaction = VG_PanelInteraction.Attach(panel, overhead ? dialogue.transform : follow.DisplayCanvas.transform, DisplayCanvas, DismissWords);
+        if (overhead)
+        {
+            interaction.WithWholeFaceGrip();
+            interaction.DragStarted = () => detached = true;
+            // Keep the existing 55 mm hit area, but inset its artwork into the rounded corner.
+            var close = (RectTransform)interaction.CloseButton.transform;
+            close.anchoredPosition = new Vector2(-VG_UI.U(.067f), -VG_UI.U(.058f));
+            var grip = (RectTransform)panel.Find("Grip handle");
+            if (grip != null) grip.anchoredPosition = new Vector2(0f, -VG_UI.U(.021f));
+        }
+        else interaction.WithWholeFaceGrip((RectTransform)dialogue.transform.Find("NameTab"));
+        VG_PanelInteraction.Attach((RectTransform)hint.transform.Find("Plate"),
+            overhead ? hint.transform : follow.DisplayCanvas.transform, DisplayCanvas, DismissHint)
             .WithWholeFaceGrip();
     }
 

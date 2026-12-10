@@ -6,7 +6,7 @@ button. The Gallery scene is not changed.
 
 ## When it plays
 
-| | Follow Vincent (guided), or no mode chosen | Explore Freely (free), chosen on the sign |
+| | Follow Vincent (guided), or no mode chosen | Explore Freely (free), chosen in the Gallery |
 |---|---|---|
 | End of Almond Studio | **Plays by itself**, once per session, after Vincent shows you Almond Blossom on his easel. Watching it from the Gallery button first doesn't use this up | Not played. A last look at his easel (`leaveAfterPainting`, 8 s, or the trigger after 3 s), then the usual way out (the window, the cream) |
 | Gallery | "Watch Vincent's story" under Almond Blossom, to watch it again | "Watch Vincent's story" under Almond Blossom, to watch it whenever you like |
@@ -18,8 +18,7 @@ The epilogue card at the end of Almond Studio is gone (2026-12-03): the film tel
 
 Paint the tree → it blooms → Vincent turns to his easel, Almond Blossom grows in ("Come, look.") → you look at it →
 the studio fades to a canvas's cream → **the film** → its screen fades, the cream stays → the Gallery comes out of
-the same cream in front of the blank frame → Almond Blossom comes through on it (#226) → the sign reads "You have
-reached the end of the story."
+the same cream in front of the blank frame → Almond Blossom comes through on it (#226) → open **Menu → My Visit** for your souvenir after finishing all four activities.
 
 From the film's cream there is no last look at the window: the cream is already up, so the studio goes straight
 to the Gallery (`AS_Game.Leave`, `filmEnded`). Back to Gallery from the menu during the film does the same.
@@ -41,7 +40,7 @@ to the Gallery (`AS_Game.Leave`, `filmEnded`). Back to Gallery from the menu dur
 
 ## The Gallery button (`VG_EndingFilmPlaque.cs`)
 
-Made when the Gallery loads, like the welcome sign: a dark plate reading "Watch Vincent's story", 4 cm above
+When the Gallery loads, it creates a dark plate reading "Watch Vincent's story", 4 cm above
 Almond Blossom's wall label (`Cici Artwork Cards/<painting> Introduction`), centred on it and in its plane, found
 from the label's own corners. There is no room under the frame (its bottom edge is 1.13 m, the wainscot rail 1.03 m)
 or under the label (1.2 × 0.85 m round 1.45 m). Without a label it goes under the frame and logs a warning.
@@ -65,7 +64,7 @@ replace the two files under `Resources/Ending` with the same names. Keep the pic
 
 ## Please test (Unity 6000.3.23f1, then Quest)
 
-1. Clear PlayerPrefs. In the Gallery choose Experience Mode → Follow Vincent → Begin, and play through (or enter
+1. Clear PlayerPrefs. In the Gallery choose **Follow Vincent**, follow the gold trail and play through (or enter
    Almond Studio from Starry Night's Follow). Pressing Play directly in AlmondStudio (no mode chosen) also plays it.
 2. Paint the tree. After "Come, look." and the painting on his easel: the room goes black, then the film with its music, the
    studio music gone.

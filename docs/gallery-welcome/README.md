@@ -1,23 +1,17 @@
-# Gallery welcome sign
+# Choosing a Gallery visit
 
-Owner/integration: Rowling's Controls feature; Gallery layout and the shared in-world sign task (#164) are Cici's. The visitor-facing sign was approved by Rowling on 2026-11-18. This change spawns a separate prefab at runtime; it does not save Gallery.unity or replace the original caption model.
+The first time you arrive in the Gallery, **Choose Your Experience** opens after the fade. Point at a mode and pull either trigger, or click it in the Editor. The choice takes effect immediately and the panel closes. There is no extra Begin step.
 
-## Experience
+- **Follow Vincent** starts with a gold trail to Vincent’s self-portrait. Stand within 1.95 m and look at him for 1.5 seconds. If you speak with him, the trail waits for his reply to finish. No microphone is needed. Gold then leads to The Bedroom. Follow it to the painting, point at the painting, pull the trigger and choose **Enter**. To go there directly, open **Menu → My Visit → Enter now**.
+- **Explore Freely** hides the trail. Choose any available painting and use its usual **Enter** button. You can still talk to Vincent and complete activities.
 
-- One pale yellow, painted wooden sign at the Gallery entrance. Its pose is derived once from Spawn_Point. It stays in the world, with a solid base; neither head motion nor UI dragging moves it.
-- The runtime stand is 0.71 of the source model (about 0.85 m wide). It sits 1.45 m inward and 0.85 m to the left of Spawn_Point so the existing 2 m controller rays can reach both buttons on arrival. The painted UI follows the inset's slight tilt and sits less than 1 mm above its wood surface, behind the carved rim.
-- Home has two clearly framed wooden buttons, **Controls** and **Experience Mode**: pale yellow wood, hand-painted gold borders, oil-painted emblems and the existing Caveat Brush font. Their generous 455 × 340 hit areas remain. Explore Freely, Follow Vincent, Back and Begin use the same sliced wooden-button sprite, with hover/press colour feedback.
-- Controls opens the complete English controller image as a separate, enlarged, movable world-anchored panel in front of the visitor (1.35m wide, initially 1.15m away). It never replaces the wood's face. Its upper-right painted × closes it in the same Gallery. Menu > Controls opens the identical panel; when launched there, × returns to the Controls menu. The Menu button backs out of the guide to Controls, and a second press closes Menu without restoring a hidden guide. There is no Previous/Next/Continue sequence and no automatic overview or Move popup on arrival.
-- Opening Experience Mode leaves the sign in place. Walking away from that page does not keep the game modal or block painting selection.
-- **Explore Freely** leaves painting selection unrestricted and suppresses the automatic Follow Vincent invitation at completed Bedroom/Starry exits. Story interactions and B voice conversation remain available. Return uses the existing player menu.
-- **Follow Vincent** stores a local, session-only choice. The sign's Begin uses the existing SceneFader to open the first unfinished ready stop from VG_StoryOrder. Existing Bedroom and Starry exit flows report completion only after their actual Over predicate succeeds and retain their existing follow/back choice.
-- Merely entering or leaving a scene does not complete it. No shared network mode, no new multiplayer state, no PlayerPrefs persistence.
+Before you choose, pressing the left controller’s Menu button (M in the Editor) brings the panel back in front of you. Painting controls wait for your selection. The Gallery has no wooden welcome stand or stand colliders. The panel uses the [player menu](../menu/README.md) artwork, font and controller input.
 
-## Pending team integration
+## Returning to the Gallery
 
-The global mode choice relates to #162 (Sonya/Rowling), and the physical shared signs to #164 (Cici). Route destinations come from story-order scene IDs, so #226's changing visible Act 4 painting title is not hardcoded.
+Your mode and progress stay local to your play session. Returning from a painting keeps your choice and skips the popup. In the Gallery, open **Menu → My Visit → Change mode** to switch, or select **×** to keep your current choice. Open **Menu → Controls → Open controller guide** for the [controller diagram](../controls/README.md).
 
-All four stops now report completion, each only when its story is actually over, never by entering or leaving the scene:
+**My Visit** lists the stops and your progress. The portrait is an optional introduction once per session. Entering The Bedroom directly also skips it. After that, the gold trail follows the first unfinished, available stop in `VG_StoryOrder`. It pauses while a menu or an artwork card is open. A stop counts only when its activity is complete.
 
 | Stop | Completes when | Where |
 |---|---|---|
@@ -26,23 +20,27 @@ All four stops now report completion, each only when its story is actually over,
 | The Starry Night | `SN_State.Done` | `SN_Exit` via `VG_ExitFlow` |
 | Almond Studio | the tree is painted (`AS_State.Done`) | `AS_Game.Enter` (2026-12-03) |
 
-Almond Studio is the last stop, so it has no Follow Vincent card: its ending always returns to the Gallery, where the blank frame shows Almond Blossom (#226) and the sign reads "You have reached the end of the story." Leaving the studio early from the menu still blooms the tree and reveals the painting, but does not complete the stop.
+The fourth entrance is **Window in the Studio**, beside the frame where **Almond Blossom** appears. Leaving Almond Studio early can reveal the painting without completing the activity. After you finish all four activities, **My Visit** shows your souvenir in completion order. The painting preview waits for the Gallery reveal.
 
-In Follow Vincent mode the Café offers Follow Vincent whether you arrived from the Bedroom or from the sign's Begin (2026-12-03; before, only a Bedroom arrival did).
+## Check the current experience
 
-The sign shipped in PR #198 (merged 2 December). #226's overlap with it (GalleryPaintingMenu.cs, SceneFader.cs, docs/gallery/README.md) was resolved when #226 merged on 3 December.
+1. Open `Assets/Scenes/Gallery.unity` in a fresh Play session. Check that one mode panel appears after the fade. Move your head and press Menu to bring it back.
+2. Choose **Follow Vincent**. Check that the trail leads first to the portrait, then to The Bedroom. Confirm progress stays at 0/4 and that you remain in the Gallery until you select **Enter** or **Enter now**.
+3. Return before completing the activity. Check that the popup stays closed and the same stop remains next. Finish the activity, return and check that the trail advances.
+4. Switch to **Explore Freely** in **My Visit**. Check that the trail disappears and the paintings still respond. Reopen the picker and press **×** to keep this choice.
+5. Verify that the guide opens from Controls, its **×** returns to Controls, and closing Menu restores scene input.
 
-## Build / inspect
+**InnerFrame → Menu → Check controller Menu input in Gallery** exercises simulated input in the Editor. Check placement, controller reach and route visibility separately on Quest.
 
-Unity 6000.3.23f1, Android profile. Run **InnerFrame > Gallery Welcome > Build assets** after changing the model, then **Open Gallery to try**. Asset setup creates materials/prefab and importer settings through Unity APIs. No hand-written Unity YAML.
+## Capture the current build
 
-Blender source: Art/Source/GalleryWelcome/build_welcome.py reads the original Art/Source/VanGogh/Caption/VG_Sign.blend and saves a separate source/model. It extends the inset while preserving corner blocks, decimates the wooden frame and adds a walnut stand. 2,848 triangles total; four mesh renderers; two existing-style material assignments. Frame texture 2048 square; overview 1536×1024; painted icon atlas 1774×887; wooden button 1254 square. Android ASTC 6×6 with mipmaps. No new lights or third-party downloads. Both new painted assets were made with built-in image generation; prompts are in Art/Source/GalleryWelcome.
+In Unity 6000.3.23f1 open **InnerFrame → Gallery Welcome → Capture Gallery and Vincent** in Edit Mode. This starts a new Play session in Gallery. The check uses the active camera and the real menu, dispatches simulated pointer events to the first raycast hit, and enters Painted Bedroom through **My Visit**. It supplies fixed lines to the Gallery portrait and to the animated character in the Bedroom. The camera is aimed for inspection, and the Bedroom greeting script pauses during its caption check. This test does not use a microphone, live AI replies, headset input or a multiplayer session.
 
-## Checks
+The check writes 1920 × 1200 camera views of both trail legs, the menu and dialogue and its results in a fresh folder under `Logs/GalleryWelcome`. It reports failure for a missing capture, a failed assertion, a runtime exception or a logged Unity error during the check. The command line entry point `GalleryWelcomeChecks.RunModePreviewBatch` uses `IF_GOLD_OUT` for that same check. The other menu items are separate suites.
 
-**InnerFrame > Gallery Welcome > Test in Play Mode** drives a simulated IUIInteractor through the real XRUIInputModule. It covers native press/release routing, Controls and ×, both mode choices, world pose across live head-motion frames, actual Begin/return scene loads, no invented completion and one sign after return. Screenshots/results: Logs/GalleryWelcome. Separate shared-controls and transition regressions remain applicable.
+## Historical test records for the retired sign
 
-Quest performance, real hardware controller input, live Vincent voice and multiplayer require separate device validation. Editor results are not headset acceptance.
+The following checks and recordings covered earlier builds with the physical sign. They do not verify the current popup. The original model and its source remain in the repository for asset history.
 
 ### Quest feedback, 2026-11-21
 

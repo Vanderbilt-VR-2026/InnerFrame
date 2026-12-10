@@ -85,10 +85,9 @@ used the set's ratio and felt about 2.4 m tall.
 
 ### Leaving the café (#217)
 
-Point at **Finish visiting the café** beside the easel and pull the trigger. Arriving via Bedroom’s **Follow Vincent**
-offers **Follow Vincent** and **Back to the Gallery**. Follow sends Vincent down the street and past the carriage.
+Point at **Finish visiting the café** beside the easel and pull the trigger. In guided mode or after following Vincent from the Bedroom, choose **Follow Vincent** or **Back to the Gallery**. Follow sends Vincent down the street and past the carriage.
 You can move or stay by the easel. When he arrives, the gold rises and the story order selects The Starry Night.
-Entering Café from its Gallery painting or opening Café directly in the Editor offers **Back to the Gallery**.
+Entering Café from the Gallery in **Explore Freely** or opening Café directly in the Editor offers **Back to the Gallery**.
 
 The Café checks the departure scene while the incoming fade is active, even if the gold has timed out.
 A failed Gallery departure reopens the same choice card if the player is still in the café. The player
@@ -136,7 +135,7 @@ Physical aiming, route clearance and the appearance of the transition need a hea
 
 1. From Bedroom, finish the portrait and follow Vincent into Café. Walk to the carriage and back to the easel. Exploring should leave you in Café until you explicitly finish.
 2. At the easel, aim at **Finish visiting the café**, pull twice, and choose **Follow Vincent**. Look for one actor walking past the carriage. Walk a few steps, then stand still. Check movement remains yours, the easel stays put, and the gold reveals The Starry Night once.
-3. Repeat the Bedroom arrival and choose **Back to the Gallery**. Enter Café again from the Gallery painting. Finish and check the only answer returns you to the Gallery once. Repeat with the player menu open and closed to check it takes priority.
+3. Repeat the Bedroom arrival and choose **Back to the Gallery**. In **Menu → My Visit → Change mode**, choose **Explore Freely** and enter Café again from the Gallery painting. Finish and check the only answer returns you to the Gallery once. Repeat with the player menu open and closed to check it takes priority.
 
 ## Counts (Editor, edit mode, 2026-11-11)
 

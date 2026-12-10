@@ -318,6 +318,7 @@ namespace InnerFrame.AlmondStudio
             {
                 ui = Instantiate(uiPrefab, world).GetComponent<VG_DialogueUI>();
                 ui.RespectSubtitlePreference = true;
+                ui.BindVincent(vincentBody, vincentBody, 1.88f);
                 ui.name = "AS_UI";
                 ui.settings = uiSettings;
             }

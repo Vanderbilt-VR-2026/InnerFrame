@@ -47,7 +47,7 @@ namespace InnerFrame.Gallery
                 if (PlayerMenu.MenuOpen || !XR || !hand.isActiveAndEnabled) continue;
                 var origin = hand.curveOrigin != null ? hand.curveOrigin : hand.transform;
                 var r = new Ray(origin.position, origin.forward);
-                if (Point(r, hand.activateInput.ReadWasPerformedThisFrame(), out var hit))
+                if (PointFrom(r, hand.activateInput.ReadWasPerformedThisFrame(), hand, out var hit))
                 {
                     ray.SetPosition(0, r.origin);
                     ray.SetPosition(1, hit);
@@ -100,7 +100,9 @@ namespace InnerFrame.Gallery
 
         /// <summary>One ray: hover what it hits first (a menu button, a label's button or a painting with a menu), and press it
         /// if `press`. Returns whether it rests on one of those (then `end` is where).</summary>
-        public bool Point(Ray ray, bool press, out Vector3 end)
+        public bool Point(Ray ray, bool press, out Vector3 end) => PointFrom(ray, press, null, out end);
+
+        bool PointFrom(Ray ray, bool press, NearFarInteractor hand, out Vector3 end)
         {
             end = ray.origin;
             if (VG_PanelInteraction.BlocksRay(ray)) return false;
@@ -114,13 +116,7 @@ namespace InnerFrame.Gallery
                 return true;
             }
             var card = hit.collider.GetComponent<GalleryCardButton>();
-            if (card != null)
-            {
-                var b = card.GetComponent<UnityEngine.UI.Button>();
-                if (b == null || !b.IsActive() || !b.IsInteractable()) return false;
-                if (press) b.onClick.Invoke();
-                return true;
-            }
+            if (card != null) return card.PointFrom(ray.origin, hand, press);
             var painting = GalleryPainting.Of(hit.collider);
             if (painting == null) return false;
             now.Add(painting);

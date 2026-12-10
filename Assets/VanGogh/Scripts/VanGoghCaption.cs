@@ -154,7 +154,18 @@ public class VanGoghCaption : MonoBehaviour
     {
         Build();
         transform.localPosition = anchor;
-        if (style == VG_CaptionStyle.Box) return;   // it follows your view, and scales itself (VG_DialogueUI)
+        if (style == VG_CaptionStyle.Box)
+        {
+            if (anchor.y < 0f)
+            {
+                // Gallery portraits previously hung their label below the frame. Mirror that
+                // offset to the upper edge without changing the artwork or the legacy sign.
+                transform.localPosition = new Vector3(anchor.x, -anchor.y, anchor.z);
+                ui.BindSpeaker(transform, .08f);
+            }
+            else ui.BindVincent(transform.parent, transform, .08f);
+            return;
+        }
         transform.localScale = Vector3.one / (UnitsPerMetre * transform.parent.lossyScale.x);
         float u = UnitsPerMetre;
         if (anchor.y >= 0f)   // over his head: the pill, then the sign standing above it

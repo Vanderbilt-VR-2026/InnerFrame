@@ -16,7 +16,7 @@ namespace InnerFrame.CafeTerrace
 
         CT_Bootstrap cafe;
         SpeechToProxy talker;
-        Transform finishPlate;
+        Transform finishPlate, speakerFigure;
         Transform figure;
         Animator animator;
         bool guided, finished, reached;
@@ -36,6 +36,7 @@ namespace InnerFrame.CafeTerrace
             // #218 creates the scene-owned Vincent under the bootstrap in Awake. Use his Figure and leave the easel.
             talker = cafe.GetComponentInChildren<SpeechToProxy>();
             figure = talker != null ? talker.transform.Find("Figure") : MakeFigure();
+            speakerFigure = figure;
             animator = figure != null ? figure.GetComponentInChildren<Animator>() : null;
             if (animator == null || next == null) guided = false;
             if (guided) MakeLead();
@@ -140,6 +141,9 @@ namespace InnerFrame.CafeTerrace
                 ui = Instantiate(source, cafe.transform);
                 ui.autoStep = false;
             }
+            // The actor-only fallback has no SpeechToProxy to bind a caption for the written invitation.
+            if (ui.SpeakerAnchor == null && speakerFigure != null)
+                ui.BindVincent(speakerFigure, speakerFigure, 1.99f);
             bool onward = guided || joined;
             string[] answers = onward ? new[] { VG_ExitFlow.Follow, VG_ExitFlow.Back } : new[] { VG_ExitFlow.Back };
             Flow.card = VG_ChoiceCard.Make(cafe.transform, ui, "Vincent",

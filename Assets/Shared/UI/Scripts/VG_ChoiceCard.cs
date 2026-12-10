@@ -5,12 +5,13 @@ using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
 /// <summary>
-/// A question and its answers, in the dialogue box's look: the box itself (VG_DialogueBox: the name tab, the words)
-/// with a row of buttons in it. It opens in front of the player, remains anchored in the world, and stays until
-/// the scene hides it. Two ways to pick, whichever the scene uses: its own pointing (Hit and Point, then the scene's
+/// Vincent's questions follow his head like his spoken captions, with a row of answers beneath the text.
+/// An explicit drag places the card in the world. Unbound cards open in front of the player.
+/// Two ways to pick, whichever the scene uses: its own pointing (Hit and Point, then the scene's
 /// trigger: The Starry Night's beam), or XRI's controller rays on its buttons, as on the player menu (Picked: The
 /// Bedroom). Made from a VG_DialogueUI's art and font, so there is no second copy. Restyle it in Look only.
 /// </summary>
+[DefaultExecutionOrder(10001)]
 public class VG_ChoiceCard : MonoBehaviour
 {
     /// <summary>
@@ -31,7 +32,14 @@ public class VG_ChoiceCard : MonoBehaviour
     public VG_FollowGroup Follow { get; private set; }
     public bool Dismissed { get; private set; }
     public void Dismiss() { Dismissed = true; Hide(); }
-    public void RestoreDismissed() { if (Dismissed) { Dismissed = false; Follow.Snap(); } }
+    public void RestoreDismissed()
+    {
+        if (!Dismissed) return;
+        Dismissed = false;
+        detached = false;
+        Follow.Snap();
+        PlaceQuestion();
+    }
     public RectTransform[] Buttons { get; private set; }
     public int Hovered { get; private set; } = -1;
     public bool Shown => gameObject.activeSelf;
@@ -40,8 +48,10 @@ public class VG_ChoiceCard : MonoBehaviour
 
     Image[] rings;
     VG_DialogueUI ui;
+    VG_DialogueBox questionBox;
+    bool overhead, detached;
 
-    /// <summary>A hidden card under `parent`: `question` on the box under `speaker`'s tab, and one button per answer.</summary>
+    /// <summary>A hidden question under `parent`, with one button per answer.</summary>
     public static VG_ChoiceCard Make(Transform parent, VG_DialogueUI ui, string speaker, string question, params string[] answers)
     {
         var go = new GameObject("VG_ChoiceCard", typeof(RectTransform));
@@ -58,7 +68,9 @@ public class VG_ChoiceCard : MonoBehaviour
         // Both controller and mouse hits must use that same surface.
         VG_PanelInteraction.EnsureCanvas(card.Follow.DisplayCanvas);
         var onTop = VG_UI.NewOverlayMaterial("Vincent choice overlay");
-        var box = VG_DialogueBox.Make(card.Follow.Layout, settings, ui.font, ui.box, ui.nameTab, ui.starRing, ui.star, onTop);
+        card.overhead = ui.SpeakerAnchor != null;
+        var box = VG_DialogueBox.Make(card.Follow.Layout, settings, ui.font, ui.box, ui.nameTab, ui.starRing, ui.star, onTop, card.overhead);
+        card.questionBox = box;
         card.Follow.DialogueBox = box;
         box.Speaker(speaker);
         box.Labels[0].text = question;
@@ -67,9 +79,18 @@ public class VG_ChoiceCard : MonoBehaviour
         int lines = Mathf.Max(1, layout.lineCount);   // wrapped as the label wraps it
         box.Lines(lines);
         var panel = box.Labels[0].rectTransform.parent as RectTransform;
-        VG_PanelInteraction.Attach(panel, card.Follow.DisplayCanvas.transform, card.Follow.DisplayCanvas, card.Dismiss)
-            .WithWholeFaceGrip((RectTransform)box.transform.Find("NameTab"));
         panel.sizeDelta += new Vector2(0f, VG_UI.U(Look.ButtonHeight + Look.Margin));
+        var interaction = VG_PanelInteraction.Attach(panel, card.Follow.DisplayCanvas.transform, card.Follow.DisplayCanvas, card.Dismiss);
+        if (card.overhead)
+        {
+            interaction.WithWholeFaceGrip();
+            interaction.DragStarted = () => card.detached = true;
+            var close = (RectTransform)interaction.CloseButton.transform;
+            close.anchoredPosition = new Vector2(-VG_UI.U(.067f), -VG_UI.U(.058f));
+            var grip = (RectTransform)panel.Find("Grip handle");
+            if (grip != null) grip.anchoredPosition = new Vector2(0f, -VG_UI.U(.021f));
+        }
+        else interaction.WithWholeFaceGrip((RectTransform)box.transform.Find("NameTab"));
         float y = -panel.sizeDelta.y / VG_UI.UnitsPerMetre + Look.Margin + Look.ButtonHeight / 2f;
         float x0 = -(answers.Length * Look.ButtonWidth + (answers.Length - 1) * Look.ButtonGap) / 2f + Look.ButtonWidth / 2f;
         card.Buttons = new RectTransform[answers.Length];
@@ -111,14 +132,36 @@ public class VG_ChoiceCard : MonoBehaviour
             events.AddComponent<EventSystem>();
             events.AddComponent<XRUIInputModule>();
         }
+        if (overhead)
+        {
+            // The same question just finished playing in the Bedroom and Starry Night.
+            // Avoid rendering its lingering caption underneath the answer buttons.
+            if (!ui.IsSpeaking && ui.SpokenWordsVisible) ui.DismissWords();
+            ui.ChoiceVisible = true;
+        }
         gameObject.SetActive(true);
         Follow.DisplayCanvas.gameObject.SetActive(true);
         Follow.head = ui.Head;
         if (!Follow.Placed) Follow.Snap();
+        PlaceQuestion();
         Point(-1);
+    }
+    void LateUpdate() => PlaceQuestion();
+    void PlaceQuestion()
+    {
+        if (!overhead || detached || ui == null || ui.SpeakerAnchor == null) return;
+        var camera = Follow.DisplayCanvas.worldCamera;
+        var eye = Follow.head != null ? Follow.head : camera != null ? camera.transform : null;
+        if (eye != null)
+            ui.PositionAboveSpeaker(Follow.DisplayCanvas.transform, questionBox.Height * Follow.settings.Scale, eye);
+    }
+    void OnDisable()
+    {
+        if (overhead && ui != null) ui.ChoiceVisible = false;
     }
     public void Hide()
     {
+        if (overhead && ui != null) ui.ChoiceVisible = false;
         Follow.ReleaseView();
         Follow.DisplayCanvas.gameObject.SetActive(false);
         gameObject.SetActive(false);

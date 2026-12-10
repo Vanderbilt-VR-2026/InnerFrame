@@ -4,12 +4,14 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using InnerFrame.ArtworkCici;
+using InnerFrame.Gallery;
 using Object=UnityEngine.Object;
 public class CardCheckOffline : MonoBehaviour {
  void Start(){var n=NetworkSession.Instance;if(n){n.StopAllCoroutines();n.enabled=false;n.StartCoroutine(n.Leave());}Destroy(gameObject);}
@@ -18,8 +20,30 @@ public class CardCheckOffline : MonoBehaviour {
  const string Active="GalleryCardPlayCheck.Active",Phase="GalleryCardPlayCheck.Phase";
  static double next,started;static int step,index,mouseInputFrame=-2;static bool isolationChecked;static readonly string[] keys=GalleryCardInstaller.Keys;
  static UnityEngine.InputSystem.InputSettings originalInputSettings;
+ static FirstArrivalChoice firstArrival = new FirstArrivalChoice();
+ // Shared with the XR layout check. Wait for normal startup, then dispatch one
+ // real button click and let the menu's input guard expire before touching art.
+ internal sealed class FirstArrivalChoice {
+  int clickedFrame = -1;
+  internal bool Ready() {
+   if (clickedFrame >= 0)
+    return Time.frameCount >= clickedFrame + 2 && GalleryExperience.HasChosen &&
+           GalleryExperience.Selected == GalleryExperience.Mode.Free && !PlayerMenu.BlocksSceneInput;
+   if (SceneFader.IsFading || EventSystem.current == null) return false;
+   var panel = Object.FindObjectsByType<PlayerMenuPanel>(FindObjectsSortMode.None)
+                     .FirstOrDefault(p => p.IsGalleryModePicker);
+   if (panel == null) return false;
+   var free = panel.GetComponentsInChildren<Button>().FirstOrDefault(b => b.name == "Explore Freely");
+   if (free == null || !free.IsActive() || !free.IsInteractable()) return false;
+   clickedFrame = Time.frameCount;
+   var click = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+   ExecuteEvents.Execute(free.gameObject, click, ExecuteEvents.pointerClickHandler);
+   return false;
+  }
+ }
  static GalleryCardPlayCheck(){if(SessionState.GetBool(Active,false))Hook();}
  static void Hook(){
+ firstArrival = new FirstArrivalChoice();
  // A batch Editor has no focused Game view. Keep its simulated device events in
  // the player buffer, using a temporary settings clone rather than the project asset.
  originalInputSettings=UnityEngine.InputSystem.InputSystem.settings;
@@ -48,7 +72,14 @@ public class CardCheckOffline : MonoBehaviour {
  if(Time.frameCount<mouseInputFrame+2)return;
  var phase=SessionState.GetString(Phase,"");
  if(phase=="mouse"){
- if(!isolationChecked){CheckLocalIsolation();isolationChecked=true;return;}
+ if(!isolationChecked){
+  if(!firstArrival.Ready()){
+   if(EditorApplication.timeSinceStartup-started>30)throw new Exception("First Gallery picker did not open, select Explore Freely and release scene input");
+   return;
+  }
+  Log("PASS First Gallery picker selected Explore Freely and released scene input");
+  CheckLocalIsolation();isolationChecked=true;return;
+ }
  // Gallery Part B (2026-11-12): ENTER is off the cards and the pedestals are gone; entering a painting is checked by
  // InnerFrame.Gallery.EditorTools.Tests.GalleryLayoutPlayCheck (point, trigger, Enter), so the card phases go on to XR More/X.
  if(index==keys.Length){index=0;step=0;SessionState.SetString(Phase,"buttons");return;}

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Video;
 
@@ -11,7 +12,11 @@ using UnityEngine.Video;
 /// front of the eyes (3.8 m wide, about 65 degrees; it does not follow the head). Then the screen fades and the black
 /// either turns into a primed canvas's cream that stays (Almond Studio: the Gallery comes out of the same cream) or
 /// fades back to the room (the Gallery's "Watch Vincent's story").
-/// Hold the trigger (or Space) to skip; the hint appears after a few seconds. One film at a time, per headset,
+/// Skipping (Serena, 2026-12-09: the old hint did nothing when tried): a skip button under the screen, "Hold the trigger
+/// to skip", that fills as you hold. It shows after a few seconds, or at once when you press. Read like the scenes read
+/// it: either controller's trigger through the Input System (as AS_InputXR / SN_Input), with the XR InputDevices
+/// fallback; in the Editor Space (not E or the mouse: in the Gallery they also press what is behind the film,
+/// GalleryPaintingPointer / DesktopTestRig). One film at a time, per headset,
 /// nothing goes over the network. The picture has no sound track: its music plays from an AudioSource kept in
 /// step with the picture, as in the Entrance's Van Gogh interlude.
 /// Draw order: above the world panels (4000), below SceneFader (5000), so a scene change still covers it.
@@ -72,6 +77,10 @@ public class VG_EndingFilm : MonoBehaviour
     Transform eye, backdrop, screen;
     Material backdropMaterial, screenMaterial, hintMaterial;
     Text hint;
+    RectTransform hintRoot, fillBar;
+    CanvasGroup hintGroup;
+    float fillWidth;
+    InputAction[] triggers;
     VideoPlayer player;
     AudioSource music;
     RenderTexture buffer;
@@ -84,6 +93,7 @@ public class VG_EndingFilm : MonoBehaviour
         BuildBackdrop();
         BuildScreen();
         BuildHint();
+        EnableTriggers();
 
         // the room fades to black while the picture gets ready
         player = gameObject.AddComponent<VideoPlayer>();
@@ -121,8 +131,9 @@ public class VG_EndingFilm : MonoBehaviour
         {
             clock += Time.unscaledDeltaTime;
             KeepMusicInStep();
-            SetHint(clock > HintAfter ? 1f : 0f);
-            if (Skipping()) break;
+            bool skip = Skipping();
+            SetHint(clock > HintAfter || held > 0f ? 1f : 0f);
+            if (skip) break;
             yield return null;
         }
         yield return Out();
@@ -133,7 +144,7 @@ public class VG_EndingFilm : MonoBehaviour
     IEnumerator Out()
     {
         Now = Stage.Out;
-        if (hint != null) hint.color = new Color(hint.color.r, hint.color.g, hint.color.b, 0f);
+        if (hintGroup != null) hintGroup.alpha = 0f;
         float startVolume = music != null ? music.volume : 0f;
         for (float t = 0f; t < ScreenOut; t += Time.unscaledDeltaTime)
         {
@@ -162,7 +173,8 @@ public class VG_EndingFilm : MonoBehaviour
         if (player != null) { player.Stop(); player.targetTexture = null; }
         if (buffer != null) { buffer.Release(); Destroy(buffer); buffer = null; }
         if (screen != null) Destroy(screen.gameObject);
-        if (hint != null) Destroy(hint.canvas.gameObject);
+        if (hintRoot != null) Destroy(hintRoot.gameObject);
+        DisposeTriggers();
         if (!keepCream) { if (backdrop != null) Destroy(backdrop.gameObject); }
         if (current == this && !keepCream) current = null;
         var then = done;
@@ -174,6 +186,7 @@ public class VG_EndingFilm : MonoBehaviour
     void OnDestroy()
     {
         if (current == this) current = null;
+        DisposeTriggers();
         if (buffer != null) { buffer.Release(); Destroy(buffer); }
         if (backdropMaterial != null) Destroy(backdropMaterial);
         if (screenMaterial != null) Destroy(screenMaterial);
@@ -188,21 +201,45 @@ public class VG_EndingFilm : MonoBehaviour
     // ------------------------------------------------------------------------------------------------ skipping
     bool Skipping()
     {
-        bool down = TriggerOrSpaceHeld();
+        bool down = TriggerHeld();
         if (!down) releasedOnce = true;
         if (down && releasedOnce) held += Time.unscaledDeltaTime; else held = 0f;
+        SetFill(held / SkipHold);
         if (held < SkipHold) return false;
         Skipped = true;
         return true;
     }
 
-    static readonly List<UnityEngine.XR.InputDevice> hands = new List<UnityEngine.XR.InputDevice>();
-    static bool TriggerOrSpaceHeld()
+    // Either hand's trigger, bound as the scenes bind it (AS_InputXR.TriggerPaths); made per film, gone with it.
+    static readonly string[] TriggerPaths = { "<XRController>{LeftHand}/{TriggerButton}", "<XRController>{RightHand}/{TriggerButton}" };
+
+    void EnableTriggers()
     {
+        triggers = new InputAction[TriggerPaths.Length];
+        for (int i = 0; i < TriggerPaths.Length; i++)
+        {
+            triggers[i] = new InputAction("Ending film skip " + i, InputActionType.Button, TriggerPaths[i]);
+            triggers[i].Enable();
+        }
+    }
+
+    void DisposeTriggers()
+    {
+        if (triggers == null) return;
+        foreach (var t in triggers) t?.Dispose();
+        triggers = null;
+    }
+
+    static readonly List<UnityEngine.XR.InputDevice> hands = new List<UnityEngine.XR.InputDevice>();
+    bool TriggerHeld()
+    {
+        if (triggers != null)
+            foreach (var t in triggers)
+                if (t != null && t.IsPressed()) return true;
         UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(UnityEngine.XR.InputDeviceCharacteristics.Controller, hands);
         foreach (var hand in hands)
             if (hand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool down) && down) return true;
-        var keyboard = UnityEngine.InputSystem.Keyboard.current;
+        var keyboard = Keyboard.current;
         return keyboard != null && keyboard.spaceKey.isPressed;
     }
 
@@ -257,32 +294,62 @@ public class VG_EndingFilm : MonoBehaviour
         SetScreen(0f);
     }
 
+    // The skip button: the hint plate the dialogue box and the menu use (MenuLook), its words, and a chrome-yellow bar
+    // along its foot that fills while the trigger is held; full, the film is skipped.
+    const float ButtonHeight = 0.12f, ButtonPad = 0.06f, ButtonCap = 0.028f, BarHeight = 0.012f, BarInset = 0.03f;
+
     void BuildHint()
     {
-        var rect = new GameObject("Ending film hint", typeof(RectTransform)).GetComponent<RectTransform>();
-        rect.SetParent(transform, false);
-        var canvas = rect.gameObject.AddComponent<Canvas>();
+        hintRoot = new GameObject("Ending film skip button", typeof(RectTransform)).GetComponent<RectTransform>();
+        hintRoot.SetParent(transform, false);
+        var canvas = hintRoot.gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.sortingOrder = 32000;
-        rect.SetPositionAndRotation(screen.position - Vector3.up * (Width * 9f / 32f + 0.16f), screen.rotation);
-        rect.localScale = Vector3.one / VG_UI.UnitsPerMetre;
-        rect.sizeDelta = new Vector2(1.6f, 0.1f) * VG_UI.UnitsPerMetre;
-        hintMaterial = VG_UI.NewOverlayMaterial("Ending film hint");
+        hintGroup = hintRoot.gameObject.AddComponent<CanvasGroup>();
+        hintGroup.interactable = false;
+        hintGroup.blocksRaycasts = false;
+        hintRoot.SetPositionAndRotation(screen.position - Vector3.up * (Width * 9f / 32f + 0.14f), screen.rotation);
+        hintRoot.localScale = Vector3.one / VG_UI.UnitsPerMetre;
+        hintMaterial = VG_UI.NewOverlayMaterial("Ending film skip button");
         hintMaterial.renderQueue = HintQueue;
-        hint = VG_UI.Label("Hint", rect, MenuLook.Font, 0.03f, new Color(0.93f, 0.9f, 0.82f, 1f),
-            new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, hintMaterial);
-        hint.text = "Hold the trigger to skip";
-        VG_UI.Fit(hint, Vector2.zero);
-        SetHint(0f);
+
+        bool headset = UnityEngine.XR.XRSettings.isDeviceActive;
+        hint = VG_UI.Label("Words", hintRoot, MenuLook.Font, ButtonCap, MenuLook.Text, new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, hintMaterial);
+        hint.text = headset ? "Hold the trigger to skip" : "Hold Space to skip";
+        float textWidth = VG_UI.Fit(hint, new Vector2(0f, BarHeight * 0.5f));
+        var size = new Vector2(textWidth + 2f * ButtonPad, ButtonHeight);
+        hintRoot.sizeDelta = size * VG_UI.UnitsPerMetre;
+
+        var plateSprite = MenuLook.PlateSprite;
+        var plate = VG_UI.Picture("Plate", hintRoot, plateSprite != null ? plateSprite : MenuLook.Rounded, new Vector2(0.5f, 0.5f),
+            Vector2.zero, size, plateSprite != null ? 0.03f : 0.02f, hintMaterial);
+        plate.color = plateSprite != null ? MenuLook.Plate : new Color(0.1f, 0.09f, 0.08f, 0.92f);
+        plate.transform.SetAsFirstSibling();   // behind the words
+
+        fillWidth = size.x - 2f * BarInset;
+        var track = VG_UI.Picture("Track", hintRoot, MenuLook.Rounded, new Vector2(0f, 0.5f),
+            new Vector2(-fillWidth / 2f, -size.y / 2f + BarInset), new Vector2(fillWidth, BarHeight), BarHeight / 2f, hintMaterial);
+        track.color = MenuLook.Line;
+        var fill = VG_UI.Picture("Fill", hintRoot, MenuLook.Rounded, new Vector2(0f, 0.5f),
+            new Vector2(-fillWidth / 2f, -size.y / 2f + BarInset), new Vector2(0f, BarHeight), BarHeight / 2f, hintMaterial);
+        fill.color = MenuLook.Star;
+        fillBar = fill.rectTransform;
+        hintGroup.alpha = 0f;
+    }
+
+    void SetFill(float k)
+    {
+        if (fillBar == null) return;
+        float w = fillWidth * Mathf.Clamp01(k);
+        fillBar.sizeDelta = new Vector2(w * VG_UI.UnitsPerMetre, BarHeight * VG_UI.UnitsPerMetre);
+        fillBar.gameObject.SetActive(w > BarHeight);   // a rounded bar narrower than its height draws badly
     }
 
     void SetBackdrop(Color c, float a) { if (backdropMaterial != null) backdropMaterial.color = new Color(c.r, c.g, c.b, a); }
     void SetScreen(float a) { if (screenMaterial != null) screenMaterial.color = new Color(1f, 1f, 1f, Mathf.Clamp01(a)); }
     void SetHint(float target)
     {
-        if (hint == null) return;
-        var c = hint.color;
-        c.a = Mathf.MoveTowards(c.a, target * 0.7f, Time.unscaledDeltaTime * 1.5f);
-        hint.color = c;
+        if (hintGroup == null) return;
+        hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, target, Time.unscaledDeltaTime * (target > hintGroup.alpha ? 4f : 1.5f));
     }
 }

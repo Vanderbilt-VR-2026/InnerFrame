@@ -372,6 +372,9 @@ public class VG_DialogueUI : MonoBehaviour
         {
             interaction.WithWholeFaceGrip();
             interaction.DragStarted = () => detached = true;
+            // He speaks while he hands things over (the Café frame and cup): a ray resting on his words must not refuse
+            // that grab. They stay readable and closable with ×; they are no longer a native Grip target.
+            interaction.NativeGrip = false;
             // Keep the existing 55 mm hit area, but inset its artwork into the rounded corner.
             var close = (RectTransform)interaction.CloseButton.transform;
             close.anchoredPosition = new Vector2(-VG_UI.U(.067f), -VG_UI.U(.058f));

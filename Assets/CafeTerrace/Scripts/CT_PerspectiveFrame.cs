@@ -8,7 +8,7 @@ namespace InnerFrame.CafeTerrace
     /// is looking through it (the trigger held) is CT_PerspectiveFrame.Looking, beside these.</summary>
     public enum CT_FrameState
     {
-        Stowed,    // standing at its rest, not taken yet (or let go and gone back)
+        Stowed,    // standing at its rest, not taken yet (or let go where it could not stand, and gone back)
         Carried,   // in a hand, too far from the painter's spot for the picture to show
         Warm,      // in a hand, near enough and turned enough that looking would show the picture
         Found,     // in a hand, standing on the painter's spot and facing his way

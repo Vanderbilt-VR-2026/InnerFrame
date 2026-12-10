@@ -495,14 +495,17 @@ namespace InnerFrame.CafeTerrace
             r.head.SetPositionAndRotation(feet + Vector3.up * 1.6f * m, facing);
             cup.LetGo();
             r.Tick(1f);
-            Check(cup.AtHome && coffee.Now == CT_CoffeeStep.WalkingBack, at + $"PUT DOWN, it goes back to the table; drunk from and out of the hand, he walks back ({coffee.Now})");
-            r.Tick(60f, () => coffee.Now == CT_CoffeeStep.Home);
-            r.Tick(5f);
-            Check(coffee.Now == CT_CoffeeStep.Home && Vector3.Distance(r.figure.position, coffee.HomePosition) < 0.02f && r.figure.localRotation == Quaternion.identity
-                  && r.figure.localScale == Vector3.one && aliveC != null && aliveC.enabled,
-                at + $"HE IS BACK AT HIS EASEL, {Vector3.Distance(r.figure.position, coffee.HomePosition) * 100f:F1} cm from where he stood, his Figure as it was, VincentAlive on again");
-            Check(r.started.LastOrDefault() == CT_Coffee.LineBack && r.parchment != null && r.parchment.gameObject.activeSelf && !coffee.ParchmentPutAway,
-                at + $"and his line points to Finish (\"{r.started.LastOrDefault()}\"); the painting is given back");
+            // 2026-12-10 (fix/cafe-way-on): taking the cup was the drink; he asked at the table and stays there. Was: "PUT DOWN, it
+            // goes back to the table; drunk from and out of the hand, he walks back" (WalkingBack), "HE IS BACK AT HIS EASEL …,
+            // VincentAlive on again" (Home) and "and his line points to Finish (LineBack, last); the painting is given back"
+            Check(cup.AtHome && coffee.Now == CT_CoffeeStep.AtTable && coffee.AskedAtTable, at + $"PUT DOWN, it goes back to the table; he stays at the table, no walk back ({coffee.Now}, asked there {coffee.AskedAtTable})");
+            Vector3 stood = r.figure.position;
+            r.Tick(60f);
+            Check(coffee.Now == CT_CoffeeStep.AtTable && Vector3.Distance(r.figure.position, stood) < 0.02f,
+                at + $"HE STAYS BY THE TABLE: 60 s on, {Vector3.Distance(r.figure.position, stood) * 100f:F1} cm from where he stood ({coffee.Now})");
+            int back = r.started.IndexOf(CT_Coffee.LineBack), drink = r.started.IndexOf(CT_Coffee.LineDrink);
+            Check(back >= 0 && (drink < 0 || back < drink) && r.started.Count(l => l == CT_Coffee.LineBack) == 1,
+                at + $"his question (LineBack) was said once, at the table, when the cup was first taken: before the sip's line ({back} < {drink})");
         }
 
         // ------------------------------------------------------------------------------------------------ the delay
@@ -541,9 +544,11 @@ namespace InnerFrame.CafeTerrace
             Check(coffee.Now == CT_CoffeeStep.WalkingBack, at + "Finish pressed while he is at the table: he comes back at once");
             r.Tick(2f);
             var ui = r.quest.UI;
-            Check(flow.Now == VG_ExitFlow.Beat.Waiting && coffee.FinishWait == CT_FinishWait.CupInHand && r.quest.Hint == CT_FrameHint.FinishWaits
-                  && ui != null && ui.HintVisible && ui.HintTitle == CT_FrameQuest.TitleCupFirst && ui.HintLine == CT_FrameQuest.LineThenHeAsks,
-                at + $"FINISH WITH THE CUP IN HAND: the card does not open ({flow.Now}); the hint plate says so, never silent: \"{(ui != null ? ui.HintTitle : null)}\" / \"{(ui != null ? ui.HintLine : null)}\"");
+            // 2026-12-10: was "FINISH WITH THE CUP IN HAND: the card does not open; the hint plate says so" with FinishWait CupInHand
+            // and "Put the cup down first" / "Then he will ask you". The cup asks for nothing now: what waits is his walk back only
+            Check(flow.Now == VG_ExitFlow.Beat.Waiting && coffee.FinishWait == CT_FinishWait.VincentComing && r.quest.Hint == CT_FrameHint.FinishWaits
+                  && ui != null && ui.HintVisible && ui.HintTitle == CT_FrameQuest.TitleVincentComing && ui.HintTitle != CT_FrameQuest.TitleCupFirst,
+                at + $"FINISH WITH THE CUP IN HAND (the Finish route): the card waits only for him to walk back, never for the cup: \"{(ui != null ? ui.HintTitle : null)}\" / \"{(ui != null ? ui.HintLine : null)}\"");
             // where the plate is: in front of the head
             var plate = ui != null ? ui.LayoutRoot.GetComponentsInChildren<VG_Hint>(true).FirstOrDefault() : null;
             var plateRect = plate != null ? (plate.transform.Find("Plate") as RectTransform ?? (RectTransform)plate.transform) : null;
@@ -571,7 +576,8 @@ namespace InnerFrame.CafeTerrace
             cup.Take();
             bool hides = flow.MenuOpen();
             cup.LetGo();
-            Check(hides && !flow.MenuOpen(), at + "THE CARD OPEN, THE CUP TAKEN: it is hidden while the cup is in a hand, and shown again when it is let go");
+            // 2026-12-10: was "it is hidden while the cup is in a hand, and shown again when it is let go"
+            Check(!hides && !flow.MenuOpen(), at + "THE CARD OPEN, THE CUP TAKEN: it stays shown (the cup in a hand hides nothing)");
         }
 
         /// <summary>The coffee is optional, and lets go of Vincent when her own walk takes him.</summary>

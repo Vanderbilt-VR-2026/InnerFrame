@@ -196,14 +196,16 @@ namespace InnerFrame.CafeTerrace
             if (flow == null || flow == Gated || flow.Over == null) return;
             Gated = flow;
             var over = flow.Over;
-            var menu = flow.MenuOpen;
             finished = over;
             flow.Over = () => over() && !Holds;
-            flow.MenuOpen = () => (menu != null && menu()) || (flow.Now == VG_ExitFlow.Beat.Choosing && Cup != null && Cup.Held);
+            // 2026-12-10: no longer hidden while the cup is in a hand (was: MenuOpen also true while Choosing and Cup.Held)
         }
 
         /// <summary>What delays the ask: the cup in a hand, or Vincent away for the coffee.</summary>
-        public bool Holds => (Cup != null && Cup.Held) || VincentAway;
+        public bool Holds => VincentAway && !AskedAtTable;   // 2026-12-10: was (Cup.Held) || VincentAway: the cup in a hand no longer holds it
+        /// <summary>The visitor took the cup at the table: that is the drink. He asked there (LineBack) and the card opened
+        /// (CT_ExitTrigger.OfferWayOn). He does not walk back to his easel.</summary>
+        public bool AskedAtTable { get; private set; }
 
         void Update() { if (AutoStep) Step(Time.deltaTime); }
 
@@ -225,7 +227,7 @@ namespace InnerFrame.CafeTerrace
             // finished before he set off (or before the frame was planted right): no coffee, he stays at his easel
             if (FinishPressed && (Now == CT_CoffeeStep.Waiting || Now == CT_CoffeeStep.Offering)) Enter(CT_CoffeeStep.Cancelled);
             // finished while he is out for it: he comes back at once (her ask waits for him, and says so: FinishWait)
-            if (FinishPressed && (Now == CT_CoffeeStep.Walking || Now == CT_CoffeeStep.SettingDown || Now == CT_CoffeeStep.AtTable)) GoBack();
+            if (FinishPressed && !AskedAtTable && (Now == CT_CoffeeStep.Walking || Now == CT_CoffeeStep.SettingDown || Now == CT_CoffeeStep.AtTable)) GoBack();
 
             switch (Now)
             {
@@ -254,7 +256,15 @@ namespace InnerFrame.CafeTerrace
                     var head = HeadNow();
                     bool near = head != null && Flat(head.position - figure.position) <= noticeDistance;
                     TurnTo(near ? head.position : Cup.Home.position, dt);
-                    if (Cup.Sips > 0 && !Cup.Held) GoBack();   // drunk from and out of the hand: back to his easel
+                    // 2026-12-10: TAKING THE CUP IS THE DRINK. He asks here, at the table, and the card opens at once; no sip, no
+                    // putting it down, no walk back to his easel (was: Sips > 0 && !Cup.Held -> GoBack, and the ask at home)
+                    if (!AskedAtTable && !FinishPressed && Cup.Held)
+                    {
+                        AskedAtTable = true;
+                        Say(LineBack);
+                        var exit = Gated != null ? Gated.GetComponent<CT_ExitTrigger>() : null;
+                        if (exit != null) exit.OfferWayOn();
+                    }
                     break;
                 case CT_CoffeeStep.WalkingBack:
                     Walk.Step(dt);
@@ -265,7 +275,7 @@ namespace InnerFrame.CafeTerrace
             KeepParchment();
 
             bool waiting = FinishPressed && Gated != null && Gated.Now == VG_ExitFlow.Beat.Waiting && Holds;
-            FinishWait = !waiting ? CT_FinishWait.None : Cup != null && Cup.Held ? CT_FinishWait.CupInHand : CT_FinishWait.VincentComing;
+            FinishWait = !waiting ? CT_FinishWait.None : CT_FinishWait.VincentComing;   // 2026-12-10: never CupInHand ("Put the cup down first")
             if (quest != null) quest.FinishWait = FinishWait;
         }
 

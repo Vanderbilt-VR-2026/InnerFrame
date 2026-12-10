@@ -132,7 +132,7 @@ namespace InnerFrame.CafeTerrace
         // D while the coffee is under way (CT_Coffee: he walks to his table, sets the cup down, waits), then once he is
         // home again. The way on stays in the line: the coffee is optional
         public const string TitleCoffee = "Have a coffee with Vincent";                              // PLACEHOLDER
-        public const string LineCoffeeCup = "Grab the cup and lift it to drink · " + LineMoveOn;     // PLACEHOLDER
+        public const string LineCoffeeCup = "Lift the cup and take a sip";                          // PLACEHOLDER
         public const string TitleFinish = "Finish by his easel";                                     // PLACEHOLDER
         public const string LineFinish = "Point at Finish visiting the café and pull the trigger";   // PLACEHOLDER
         /// <summary>The steps' titles, in the order a visit meets them (the first is the task).</summary>

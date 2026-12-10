@@ -213,7 +213,7 @@ namespace InnerFrame.CafeTerrace
             until = Time.realtimeSinceStartup + 30f;
             while (!flow.CardOpen && Time.realtimeSinceStartup < until) yield return null;
             card = flow.card;
-            if (!Require(flow.CardOpen && card.Buttons.Length == 2 && card.Buttons[0].name == VG_ExitFlow.Follow && card.Buttons[1].name == VG_ExitFlow.Back,
+            if (!Require(flow.CardOpen && card.Buttons.Length == 2 && card.Buttons[0].name == CT_ExitTrigger.GoOn && card.Buttons[1].name == VG_ExitFlow.Back,
                 $"Finish pressed with the left controller's ray: the card opens with both answers ({(card != null ? string.Join(", ", card.Buttons.Select(b => b.name)) : "no card")}; Flow {flow.Now})")) yield break;
             SetEye(at, (card.Buttons[0].position + card.Buttons[1].position) * 0.5f);
             yield return Settle(0.4f, 10);

@@ -152,11 +152,16 @@ namespace InnerFrame.CafeTerrace
             string src = File.ReadAllText("Assets/CafeTerrace/Scripts/CT_ExitTrigger.cs");
             Check(src.Contains("Flow.goldAfter = 10f;") && !src.Contains("Flow.goldAfter = float.PositiveInfinity"),
                 "THE GOLD RISES AFTER 10 S OF WALKING (CT_ExitTrigger: Flow.goldAfter = 10f; it was the far end of the walk only, about 22 s)");
-            int setOff = src.IndexOf("Flow.SetOff = () => { Lead.Visitor =", StringComparison.Ordinal), make = src.IndexOf("void MakeLead()", StringComparison.Ordinal),
+            int setOff = src.IndexOf("Flow.SetOff = () => { goAt = Time.realtimeSinceStartup; Lead.Visitor =", StringComparison.Ordinal), make = src.IndexOf("void MakeLead()", StringComparison.Ordinal),
                 makeEnd = make >= 0 ? src.IndexOf("Transform MakeFigure()", make, StringComparison.Ordinal) : -1;
-            Check(setOff >= 0 && src.Contains("Flow.CanContinueWalk = () => Lead == null || Lead.CanContinueWithVisitor();") && make >= 0 && makeEnd > make
+            Check(setOff >= 0 && src.Contains("Flow.CanContinueWalk = () => GoldDue || Lead == null || Lead.CanContinueWithVisitor();") && make >= 0 && makeEnd > make
                   && src.IndexOf("Visitor", make, makeEnd - make, StringComparison.Ordinal) < 0,
-                "HE WAITS FOR THE VISITOR: Lead.Visitor is set as the flow sets off and Flow.CanContinueWalk asks the lead; MakeLead (shared with the room's walk) sets no visitor");
+                "HE WAITS FOR THE VISITOR: Lead.Visitor is set as the flow sets off and Flow.CanContinueWalk asks the lead (until GoldDue); MakeLead (shared with the room's walk) sets no visitor");
+            // 2026-12-10 (fix/cafe-way-on): the gold on a wall clock from the choice, that nothing holds back
+            Check(src.Contains("public const float GoldSeconds = 10f;") && src.Contains("Flow.SetOff = () => { goAt = Time.realtimeSinceStartup;")
+                  && src.Contains("Flow.Walk = dt => { StepLead(dt); return GoldDue; };")
+                  && src.Contains("Flow.MenuOpen = () => !(Flow.Now == VG_ExitFlow.Beat.Walking && GoldDue) && menuOpen();"),
+                "THE GOLD AT 10 S OF WALL CLOCK FROM THE CHOICE: started in SetOff, it is the walk's only end, and neither his waiting (CanContinueWalk) nor the menu (MenuOpen) holds it once due");
             // the lines: all three when they fit, else the first and the last
             Check(CT_WalkTalk.Fit(new[] { 1.5f, 4.5f, 1.5f }, 0.35f, 10f).SequenceEqual(new[] { 0, 1, 2 }) && CT_WalkTalk.Fit(new[] { 2f, 7f, 2f }, 0.35f, 10f).SequenceEqual(new[] { 0, 2 })
                   && CT_WalkTalk.Fit(new[] { 1.5f, 4.5f, 1.5f }, 0.35f, float.PositiveInfinity).Length == 3,
@@ -278,9 +283,11 @@ namespace InnerFrame.CafeTerrace
             r.cup.LetGo(); r.Tick(1f);
             r.Tick(90f, () => r.coffee.Now == CT_CoffeeStep.Home);
             r.Tick(1f);
-            Check(atTable && r.cup.Sips >= 1 && r.coffee.Now == CT_CoffeeStep.Home, r.at + $"the coffee went its way: set down, drunk from, he is home ({r.coffee.Now}, {r.cup.Sips} sip)");
+            // 2026-12-10 (fix/cafe-way-on): was "set down, drunk from, he is home" (Home): he no longer walks back
+            Check(atTable && r.cup.Sips >= 1 && r.coffee.AskedAtTable && r.coffee.Now == CT_CoffeeStep.AtTable, r.at + $"the coffee went its way: set down, taken (the drink), he asked at the table and stays there ({r.coffee.Now}, {r.cup.Sips} sip)");
             // the titles shown, in the order they first came
-            var first = CT_FrameQuest.StepTitles.Select(t => r.titles.IndexOf(t)).ToArray();
+            // 2026-12-10: "Finish by his easel" (TitleFinish) is no step now: it was shown once he was home, and he stays at the table
+            var first = CT_FrameQuest.StepTitles.Where(t => t != CT_FrameQuest.TitleFinish).Select(t => r.titles.IndexOf(t)).ToArray();
             bool inOrder = first.All(i => i >= 0) && first.Zip(first.Skip(1), (a, b) => a < b).All(x => x);
             var strangers = r.titles.Where(t => !CT_FrameQuest.StepTitles.Contains(t)).Distinct().ToArray();
             Check(inOrder && strangers.Length == 0,

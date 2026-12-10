@@ -232,7 +232,7 @@ namespace InnerFrame.CafeTerrace
         void Update() { if (AutoStep) Step(Time.deltaTime); }
 
         // after the hand and the head have moved this frame, and after his caption has set his hint for it
-        void LateUpdate() { if (AutoStep) { PlaceHint(); KeepVincentsHint(); } }
+        void LateUpdate() { if (AutoStep) { KeepHintOffReach(); PlaceHint(); KeepVincentsHint(); } }
 
         public void Step(float dt)
         {
@@ -324,6 +324,50 @@ namespace InnerFrame.CafeTerrace
             {
                 VincentHintPutAway = false;
                 if (panel.HintDismissed) panel.RestoreDismissed();
+            }
+        }
+
+        /// <summary>A free hand (holding nothing) hovers something it can grab: the frame, the painting, or any other
+        /// XRGrabInteractable, a held one too (the other hand may take it).</summary>
+        public bool Reaching { get; private set; }
+        /// <summary>This scene's hint put away by KeepHintOffReach, to be given back when the reach ends.</summary>
+        public bool HintPutAwayForReach { get; private set; }
+        UnityEngine.XR.Interaction.Toolkit.Interactors.NearFarInteractor[] hands = Array.Empty<UnityEngine.XR.Interaction.Toolkit.Interactors.NearFarInteractor>();
+        float nextHands;
+
+        /// <summary>This scene's hint away while a free hand reaches for something to grab; back when the reach ends
+        /// (2026-12-10). The shared panels' select filter (VG_PanelInteraction.AllowsSceneSelection) refuses every grab,
+        /// near ones too, by a free hand whose ray crosses a shown panel within 2 m, and this plate is placed every frame on
+        /// the line from the head to the frame (PlaceHint): no place for it stays out of a reach, so it is hidden, not
+        /// moved. Put away as KeepVincentsHint puts his: through the shared UI's own calls (DismissHint, RestoreDismissed),
+        /// every frame, and a hint the visitor closed is theirs. Before PlaceHint, so a hint given back (RestoreDismissed
+        /// snaps it in front of the head) is back above the frame before it draws. Read from the hands every frame, not on
+        /// hover or select events: a hand swap exits the first hand's select before the second's enters, in one call
+        /// (XRInteractionManager.ResolveExistingSelect), which CT_FrameCarry also settles in its LateUpdate.</summary>
+        void KeepHintOffReach()
+        {
+            if (Time.unscaledTime >= nextHands)
+            {
+                nextHands = Time.unscaledTime + 1f;   // the rig's hands, looked for once a second (as VG_PanelInteraction does)
+                hands = FindObjectsByType<UnityEngine.XR.Interaction.Toolkit.Interactors.NearFarInteractor>(FindObjectsSortMode.None);
+            }
+            Reaching = false;
+            foreach (var hand in hands)
+            {
+                if (hand == null || !hand.isActiveAndEnabled || hand.hasSelection) continue;
+                foreach (var target in hand.interactablesHovered)
+                    if (target is UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable) { Reaching = true; break; }
+                if (Reaching) break;
+            }
+            if (ui == null) return;
+            if (Reaching)
+            {
+                if (!ui.HintDismissed) { ui.DismissHint(); HintPutAwayForReach = true; }   // closed already by the visitor: theirs, left alone
+            }
+            else if (HintPutAwayForReach)
+            {
+                HintPutAwayForReach = false;
+                if (ui.HintDismissed) ui.RestoreDismissed();
             }
         }
 

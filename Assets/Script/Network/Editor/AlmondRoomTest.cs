@@ -13,8 +13,8 @@ using UnityEngine;
 ///                      Editor's G does), moves it, opens some blossoms with it, and blooms the tree. Passes if its own
 ///                      story got to Done and the other player's link re-sends Done (the round trip).
 ///   ALMOND_ROLE=follow only puts its own letter away, once the lead has closed theirs and opened the window (its own
-///                      must still be up). Passes if its story went through ReadLetter, TakeBrush, Paint, Done, its brush followed the lead's (moved off the sill, can't be taken), he didn't tell it to paint, at
-///                      least one blossom opened on it before Done, and the brush went back to the sill when let go.
+///                      must still be up). Passes if its story went through ReadLetter, TakeBrush, Paint, Done, its brush followed the lead's (moved off the sill, can't be taken), he didn't tell it to paint, the
+///                      other player's hand stayed on the brush while they walked, at least one blossom opened on it before Done, and the brush went back to the sill when let go.
 /// With ALMOND_CASE=leave in both, the lead instead goes back to the Gallery while painting. The follower passes if its
 /// tree doesn't bloom, its story stays at Paint, and the brush is back on the sill, free to take.
 /// Each logs "[AlmondRoom] ..." lines. Command line: -executeMethod AlmondRoomTest.RunFromCommandLine (exit 0 = passed).
@@ -36,7 +36,10 @@ public static class AlmondRoomTest
     static string statesSeen;
     static bool keptReading, followed, blossomsBeforeDone, returned, roundTrip;
     static int blossomsAtPaint;
-    static float maxBrushOff;
+    static float maxBrushOff, handOff;
+    static int handFrames;
+    static float topSpeed;
+    static Vector3 brushWas;
     static Vector3 home;
 
     public static void RunFromCommandLine()
@@ -56,6 +59,7 @@ public static class AlmondRoomTest
         leaveCase = Environment.GetEnvironmentVariable("ALMOND_CASE") == "leave";
         left = false; toldSince = -1;
         paintedWas = PlayerPrefs.GetInt(PaintingNames.AlmondPaintedPref, 0);   // leaving the studio sets it; put back at the end
+        handOff = topSpeed = 0f; handFrames = 0;
         step = 0; stepStarted = started = EditorApplication.timeSinceStartup;
         statesSeen = ""; keptReading = followed = blossomsBeforeDone = returned = roundTrip = false; maxBrushOff = 0f; blossomsAtPaint = 0;
         lastState = (AS_State)(-1);
@@ -128,11 +132,19 @@ public static class AlmondRoomTest
                 // take the brush as the Editor's G does: held in front of the camera
                 game.BrushHeldInEditor = true;
                 game.brush.transform.SetParent(cam.transform, false);
-                game.brush.transform.localPosition = game.layout.editorHoldOffset;
+                game.brush.transform.localPosition = new Vector3(0.2f, -0.4f, 0.35f);   // where a hand can have it
+                // the avatar's right hand goes with it, as it does with a controller
+                var me = links.First(l => l.HasStateAuthority).GetComponent<NetworkPlayer>();
+                typeof(NetworkPlayer).GetField("srcRight", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(me, game.brush.transform);
                 game.brush.transform.localRotation = Quaternion.identity;
                 Log("took the brush"); Next(); break;
             case 5:   // move it about for 3 s, then open blossoms toward the tree
                 cam.transform.root.Rotate(0f, 40f * Time.deltaTime, 0f);
+                // walking (past the desktop rig, whose own walk keeps to the floor): an arm that holds nothing swings
+                var walker = cam.transform.root;
+                if (walker.TryGetComponent<CharacterController>(out var cc)) cc.enabled = false;
+                if (walker.TryGetComponent<DesktopTestRig>(out var desk)) desk.enabled = false;
+                walker.position += Vector3.right * (Mathf.Sign(Mathf.Cos((float)InStep * 2.1f)) * 0.8f * Time.unscaledDeltaTime);
                 if (InStep < 3) return;
                 if (game.State != AS_State.Paint) { Finish(false, $"holding the brush, the state is {game.State}"); return; }
                 // a wide beam from the camera to the tree's crown: some buds, not enough to finish (blossomFinish)
@@ -169,6 +181,24 @@ public static class AlmondRoomTest
         }
     }
 
+    // While they walk with the brush: how far the other player's nearer wrist is from it, as we see them.
+    static void CheckHand(AS_Game game)
+    {
+        var at = game.brush.transform.position;
+        float speed = Time.deltaTime > 0f ? (at - brushWas).magnitude / Time.deltaTime : 0f;
+        brushWas = at;
+        if (game.BrushFollowing && speed < 10f) topSpeed = Mathf.Max(topSpeed, speed);
+        if (!game.BrushFollowing || speed < 0.4f || speed > 3f) return;
+        foreach (var rig in UnityEngine.Object.FindObjectsByType<PlayerAvatarRig>(FindObjectsSortMode.None))
+        {
+            var a = rig.GetComponent<Animator>();
+            if (a == null || !rig.enabled || !a.enabled || !a.isHuman) continue;   // ours, hidden
+            a.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // no camera need see them here
+            float d = Mathf.Min(Vector3.Distance(at, a.GetBoneTransform(HumanBodyBones.LeftHand).position), Vector3.Distance(at, a.GetBoneTransform(HumanBodyBones.RightHand).position));
+            handOff += d; handFrames++;
+        }
+    }
+
     static bool BeingTold(AS_Game game)
     {
         object Get(string field) => typeof(AS_Game).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
@@ -198,6 +228,7 @@ public static class AlmondRoomTest
             else if (EditorApplication.timeSinceStartup - toldSince > 0.5) { Finish(false, "Vincent tells this player to paint while the other one has the brush"); return; }
             if (game.brush.enabled) { Finish(false, "the brush can be taken while the other player holds it"); return; }
         }
+        CheckHand(game);
         // the lead's few buds, while the story is still at Paint (not the final wave, which opens them all)
         if (game.State == AS_State.Paint && game.blossoms != null && game.blossoms.Opened > 0 && game.blossoms.Fraction < game.layout.blossomFinish && !blossomsBeforeDone)
         {
@@ -216,8 +247,9 @@ public static class AlmondRoomTest
         if (game.State == AS_State.Done && returned && InStep > 2)
         {
             bool order = statesSeen.Contains("ReadLetter > TakeBrush > Paint > Done");
-            Finish(order && keptReading && followed && maxBrushOff > 0.3f && blossomsBeforeDone,
-                   $"states {statesSeen}; kept reading {keptReading}; brush followed {followed} (up to {maxBrushOff:F2} m off the sill); blossoms before Done {blossomsBeforeDone}; returned {returned}");
+            bool inHand = handFrames > 20 && handOff / handFrames < 0.2f;   // 0.07 m with the hand on it, 0.30 m with the arm swinging (9 Dec)
+            Finish(order && inHand && keptReading && followed && maxBrushOff > 0.3f && blossomsBeforeDone,
+                   $"states {statesSeen}; kept reading {keptReading}; their hand {(handFrames > 0 ? handOff / handFrames : -1f):F2} m from the brush while they walked ({handFrames} frames, the brush at {topSpeed:F1} m/s at most); brush followed {followed} (up to {maxBrushOff:F2} m off the sill); blossoms before Done {blossomsBeforeDone}; returned {returned}");
         }
     }
 

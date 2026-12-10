@@ -29,7 +29,9 @@ public class PlayerAvatarBody : MonoBehaviour
     const float HandsTurnShare = 0.4f;   // how far the chest turns from the head's way toward the hands'
     const float HeldReach = 0.3f;        // metres: a held object this near a hand is in that hand
 
+    const float ThingReach = 0.6f;       // metres: the same, for a thing that says this player holds it (IHeldThings)
     NetworkGrabbable[] grabbables;
+    readonly System.Collections.Generic.List<Vector3> things = new System.Collections.Generic.List<Vector3>();
     float nextHeldCheck, nextGrabbableScan;
 
     NetworkPlayer player;
@@ -117,7 +119,8 @@ public class PlayerAvatarBody : MonoBehaviour
     }
 
     // A hand holding a shared object keeps to its controller while walking (the object follows the controller);
-    // the object is this player's (they hold its state authority) and Held, within reach of that hand.
+    // the object is this player's (they hold its state authority) and Held, within reach of that hand; or one of the
+    // things their avatar's links say they hold (IHeldThings).
     void CheckHeld()
     {
         bool left = false, right = false;
@@ -129,13 +132,21 @@ public class PlayerAvatarBody : MonoBehaviour
         foreach (var g in grabbables)
         {
             if (g == null || g.Object == null || !g.Object.IsValid || !g.Held || g.Object.StateAuthority != player.Object.StateAuthority) continue;
-            var p = g.transform.position;
-            float dl = player.leftHand ? Vector3.Distance(p, player.leftHand.position) : float.MaxValue;
-            float dr = player.rightHand ? Vector3.Distance(p, player.rightHand.position) : float.MaxValue;
-            if (Mathf.Min(dl, dr) > HeldReach) continue;
-            if (dl < dr) left = true; else right = true;
+            Near(g.transform.position, HeldReach, ref left, ref right);
         }
+        things.Clear();
+        foreach (var t in player.GetComponents<IHeldThings>()) t.AddHeld(things);
+        foreach (var p in things) Near(p, ThingReach, ref left, ref right);
         body.leftHolding = left; body.rightHolding = right;
+    }
+
+    // Which hand has the thing at p: the nearer one, within reach.
+    void Near(Vector3 p, float reach, ref bool left, ref bool right)
+    {
+        float dl = player.leftHand ? Vector3.Distance(p, player.leftHand.position) : float.MaxValue;
+        float dr = player.rightHand ? Vector3.Distance(p, player.rightHand.position) : float.MaxValue;
+        if (Mathf.Min(dl, dr) > reach) return;
+        if (dl < dr) left = true; else right = true;
     }
 
     /// <summary>

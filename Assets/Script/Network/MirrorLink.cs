@@ -17,7 +17,7 @@ using UnityEngine.SceneManagement;
 /// On each player's avatar (NetworkPlayer prefabs; added by their builders). Each player writes only its own avatar's
 /// state; everyone reads it. Alone, or outside a room, MirrorScene runs as before.
 /// </summary>
-public class MirrorLink : NetworkBehaviour
+public class MirrorLink : NetworkBehaviour, IHeldThings
 {
     // The mirror, as this player holds it.
     [Networked] public NetworkBool Holding { get; set; }
@@ -33,6 +33,8 @@ public class MirrorLink : NetworkBehaviour
     [Networked] public int LineCount { get; set; }               // goes up by one with each scripted line
     [Networked] public NetworkString<_16> Line { get; set; }     // the latest line's id ("greet", "stage1"...)
     [Networked] public NetworkBool Deciding { get; set; }        // this player's headset decides the scene
+
+    public void AddHeld(List<Vector3> at) { if (Holding) at.Add(MirrorPosition); }
 
     static readonly List<MirrorLink> All = new List<MirrorLink>();
 

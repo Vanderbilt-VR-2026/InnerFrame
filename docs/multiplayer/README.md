@@ -63,7 +63,8 @@ modelled (a 6° dead zone).
   headset, if the hands still look tilted, tune `gripPitch` on the two prefabs in `Resources/PlayerAvatars`.
 - **Walking:** from 0.35 m/s (thumbstick or on foot, full at 0.8 m/s) the arms stop following the controllers and
   swing at the sides, opposite each other, one swing per 1.1 m. A hand holding a shared object (a `NetworkGrabbable`
-  this player holds, within 30 cm of that hand) keeps to its controller. Your own first-person arms never swing.
+  this player holds, within 30 cm of that hand; or Almond Studio's brush, The Starry Night's lantern, sketchbook or page,
+  or the Bedroom's mirror: `IHeldThings`) keeps to its controller. Your own first-person arms never swing.
 - **Skin:** **Build Player Avatars** skins each body with a copy of its FBX mesh (`Avatars/<name>_Body.asset`, from
   `Editor/PlayerAvatarArmWeights`) whose arms are freed from the torso: arm vertices more than 6 to 10 cm from the
   shoulder joint carry no torso weight, and torso vertices lose their arm weight 3.5 to 5.5 cm from the arm bones (for a

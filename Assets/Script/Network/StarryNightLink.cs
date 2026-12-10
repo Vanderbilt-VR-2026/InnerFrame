@@ -20,7 +20,7 @@ using UnityEngine.SceneManagement;
 /// On each player's avatar (NetworkPlayer prefabs; added by their builders). Each player writes only its own avatar's
 /// state; everyone reads it. Alone, or outside a room, SN_Game runs as before.
 /// </summary>
-public class StarryNightLink : NetworkBehaviour
+public class StarryNightLink : NetworkBehaviour, IHeldThings
 {
     const int Objects = 3;               // SN_Game.Shareables: the lantern, the sketchbook, the page
     const float SettleSeconds = 4f;      // after a let-go, the mover keeps sending until it sleeps, at most this long
@@ -43,6 +43,11 @@ public class StarryNightLink : NetworkBehaviour
     [Networked, Capacity(Objects)] public NetworkArray<int> Stamp => default;
     [Networked, Capacity(Objects)] public NetworkArray<Vector3> Position => default;
     [Networked, Capacity(Objects)] public NetworkArray<Quaternion> Rotation => default;
+
+    public void AddHeld(List<Vector3> at)
+    {
+        for (int i = 0; i < Objects; i++) if (Moving[i] && Made[i]) at.Add(Position[i]);
+    }
 
     static readonly List<StarryNightLink> All = new List<StarryNightLink>();
 

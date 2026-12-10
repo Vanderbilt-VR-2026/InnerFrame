@@ -23,7 +23,7 @@ using UnityEngine.SceneManagement;
 /// On each player's avatar (NetworkPlayer prefabs; added by their builders). Each player writes only its own avatar's
 /// state; everyone reads it. Alone, or outside a room, AS_Game runs as before.
 /// </summary>
-public class AlmondLink : NetworkBehaviour
+public class AlmondLink : NetworkBehaviour, IHeldThings
 {
     public const int BlossomWords = 32;    // 1,024 blossoms; the studio's tree has about 400 (130 points x 3)
     const float FollowSharpness = 20f;     // per second, as StarryNightLink
@@ -43,6 +43,8 @@ public class AlmondLink : NetworkBehaviour
     [Networked] public Quaternion BrushRotation { get; set; }
     [Networked] public NetworkBool Painting { get; set; }
     [Networked] public Vector3 BeamEnd { get; set; }
+
+    public void AddHeld(List<Vector3> at) { if (Holding) at.Add(BrushPosition); }
 
     static readonly List<AlmondLink> All = new List<AlmondLink>();
 

@@ -148,8 +148,12 @@ namespace InnerFrame.CafeTerrace
         public float TurnBy { get; private set; } = 180f;
         /// <summary>Between the way the visitor's FACE points (on the ground) and the painter's heading, 0 to 180.</summary>
         public float HeadYawError { get; private set; } = 180f;
-        /// <summary>Planted RIGHT, and the visitor's head in the found disc, facing his way: the picture shows, no trigger.</summary>
+        /// <summary>Planted RIGHT: the picture shows, no trigger, wherever the visitor is (since 2026-12-10; it also asked for
+        /// the head in the found disc facing his way, now LookingThroughPlanted).</summary>
         public bool ViewingPlanted { get; private set; }
+        /// <summary>Planted right AND the visitor in the found place facing his way (InFoundPlace): what ViewingPlanted was
+        /// until 2026-12-10. Only Vincent's hint reads it (it stays away while they look through the frame).</summary>
+        public bool LookingThroughPlanted { get; private set; }
         public bool WithinTolerance { get; private set; }
         public bool PlantedCorrect { get; private set; }
         public float OverlayAlpha { get; private set; }
@@ -275,7 +279,11 @@ namespace InnerFrame.CafeTerrace
             if (State != CT_FrameState.Found) chimedThisArrival = false;
             // planted right: the picture from the found place, without the trigger (nobody holds the frame). No chime
             // here: a right plant chimed when it was made (OnPlanted)
-            ViewingPlanted = State == CT_FrameState.Planted && PlantedCorrect && InFoundPlace(ViewingPlanted);
+            // 2026-12-10 (Cici): planted right, the frame has snapped onto the found pose, so the picture shows at once and
+            // stays, wherever the visitor stands or faces. It was "and the visitor in the found place, facing his way"
+            // (InFoundPlace), which is now only LookingThroughPlanted, for Vincent's hint (CT_FrameQuest.KeepVincentsHint)
+            ViewingPlanted = State == CT_FrameState.Planted && PlantedCorrect;
+            LookingThroughPlanted = ViewingPlanted && InFoundPlace(LookingThroughPlanted);
             bool foundAndLooking = Looking && State == CT_FrameState.Found;
             // one chime per arrival: entering the place while looking, or starting to look once there, whichever is first
             if (foundAndLooking && !chimedThisArrival)
@@ -381,9 +389,10 @@ namespace InnerFrame.CafeTerrace
             farthestFrontDistance = CurrentHead && overlay ? FrontDistance() : 0f;
             pictureHold = 0f;
             State = CT_FrameState.Planted;
-            ViewingPlanted = PlantedCorrect && InFoundPlace(false);
-            // planted from the found place while looking: the picture stays as it was, no blink off and back
-            if (ViewingPlanted) { OverlayAlpha = shown; EdgeStrength = shown; Show(); }
+            ViewingPlanted = PlantedCorrect;   // unconditional since 2026-12-10: see Step
+            LookingThroughPlanted = PlantedCorrect && InFoundPlace(false);
+            // planted right: the whole picture at once, no fade in (and no blink off and back from a look)
+            if (ViewingPlanted) { OverlayAlpha = 1f; EdgeStrength = 1f; Show(); }
             if (PlantedCorrect)
             {
                 Ring(CT_ChimeKind.Plant);   // the one chime for the planted frame

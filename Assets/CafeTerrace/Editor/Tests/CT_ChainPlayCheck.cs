@@ -332,8 +332,15 @@ namespace InnerFrame.CafeTerrace
                         Check(carry.Planted && !w.PlantedCorrect && !carry.Settling && moved < 0.01f && turnedSince < 1f,
                             $"[rigScale {F(m)}] SNAP {label}: wrong, NOT snapped: it stands where it was let go at the held heading ({snapSeen})");
                     else
+                    {
                         Check(carry.Planted && w.PlantedCorrect && !carry.Settling && endOff < 0.005f && endYawOff < 0.5f,
                             $"[rigScale {F(m)}] SNAP {label}: right, and it has glided onto the target pose ({snapSeen})");
+                        // 2026-12-10 (Cici): the payoff is not conditional. The eye has not moved closer nor turned since the
+                        // let-go (still 0.9 m out, outside the 0.45 m found disc): the picture is there, whole
+                        if (turn < 90f)
+                            Check(w.ViewingPlanted && w.overlay != null && w.overlay.enabled && w.OverlayAlpha >= 0.999f && Flat(eye.position - spot).magnitude / m > w.foundRadius + w.leaveMargin,
+                                $"[rigScale {F(m)}] SNAP {label}: THE PICTURE SHOWS without moving closer or turning (viewing {w.ViewingPlanted}, overlay {(w.overlay != null && w.overlay.enabled)}, alpha {F(w.OverlayAlpha, 3)}, head {F(Flat(eye.position - spot).magnitude / m * 100f, 1)} cm from his spot, face {F(w.HeadYawError, 1)} deg off his heading; it was 'only in the found disc, facing his way')");
+                    }
                 }
                 if (!grab.isSelected)
                 {

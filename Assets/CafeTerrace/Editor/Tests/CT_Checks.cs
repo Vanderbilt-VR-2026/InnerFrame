@@ -130,6 +130,30 @@ namespace InnerFrame.CafeTerrace
                 "every hint is one title and one line, never more rows (and at most one button in a circle)");
         }
 
+        /// <summary>The hint texts before commit 13, but D, which gains the way on (Charlyne's Finish plate) after its own line.</summary>
+        static readonly Dictionary<CT_FrameHint, (string, string)> HintTexts = new Dictionary<CT_FrameHint, (string, string)>
+        {
+            [CT_FrameHint.None] = (null, null),
+            [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineHoldToLook),
+            [CT_FrameHint.Looking] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineRelease),
+            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LinePlantOrPutDown),
+            [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitlePlanted, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
+            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
+        };
+
+        /// <summary>Commit 13: the way on is in state D only, and no other state changed.</summary>
+        static void HintMoveOn()
+        {
+            var all = (CT_FrameHint[])Enum.GetValues(typeof(CT_FrameHint));
+            var changed = all.Where(h => !HintTexts.ContainsKey(h) || CT_FrameQuest.TextFor(h) != HintTexts[h]).ToArray();
+            Check(all.Length == HintTexts.Count && changed.Length == 0,
+                $"NO OTHER STATE CHANGED: A, B, C, E and none as before; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
+                (changed.Length > 0 ? $" (differs: {string.Join(", ", changed)})" : ""));
+            bool Has(CT_FrameHint h) { var (t, l) = CT_FrameQuest.TextFor(h); return (t != null && t.Contains(CT_FrameQuest.LineMoveOn)) || (l != null && l.Contains(CT_FrameQuest.LineMoveOn)); }
+            var with = all.Where(Has).ToArray();
+            Check(with.Length == 1 && with[0] == CT_FrameHint.PlantedRight, $"THE WAY ON IS IN STATE D ONLY: in {(with.Length > 0 ? string.Join(", ", with) : "no state")}");
+        }
+
         static void Check(bool ok, string what) { log.Add((ok ? "PASS " : "FAIL ") + what); if (ok) passed++; else failures++; }
         static void Skip(string what) => log.Add("SKIP " + what);
 
@@ -141,6 +165,7 @@ namespace InnerFrame.CafeTerrace
                 Prefab();
                 Numbers();
                 InputBindings();
+                HintMoveOn();
                 SharedFiles();
                 InScene(null, null);          // the layout as it is (rigScale 1 / worldScale 1.125 since #237)
                 InScene(0.8f, 0.9f);          // the scale it had before #237: nothing may be baked
@@ -568,6 +593,9 @@ namespace InnerFrame.CafeTerrace
                 var (st, sl, rows) = OnPlate();
                 Check(quest.Hint == kind && ui.HintVisible && st == t && sl == l && rows == 2 && ui.HintTitle == t && ui.HintLine == l,
                     at + $"{what}: \"{st}\" / \"{sl}\" ({rows} rows, visible {ui.HintVisible})");
+                bool wayOn = (st != null && st.Contains(CT_FrameQuest.LineMoveOn)) || (sl != null && sl.Contains(CT_FrameQuest.LineMoveOn));
+                Check(wayOn == (kind == CT_FrameHint.PlantedRight) && (st, sl) == HintTexts[kind],
+                    at + $"{what}: as drawn, the way on (Charlyne's Finish plate) is {(wayOn ? "" : "not ")}on the plate (only in D), and the plate shows this state's text from before commit 13{(kind == CT_FrameHint.PlantedRight ? " plus the way on" : "")}");
                 ExpectAboveTheFrame(what.Split(':')[0]);
             }
             void ExpectNoHint(string what)

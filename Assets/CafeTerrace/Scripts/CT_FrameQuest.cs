@@ -26,7 +26,10 @@ namespace InnerFrame.CafeTerrace
     /// THE HINT follows the frame and the hand, not the step (HintFor): one title, the goal, and one smaller line
     /// under it, the action, never more. While the trigger is held it says "Release to hear Vincent": his direction
     /// comes only when the trigger is let go, and a visitor who is not told so may hold it for good. Not in a hand and
-    /// not planted, nothing shows; planted wrong, "Not quite here". It is the shared dialogue UI's hint (VG_DialogueUI.SetHint, called, not
+    /// not planted, nothing shows; planted wrong, "Not quite here". Planted right (D), its line has a second clause
+    /// naming Charlyne's Finish plate as the way to move on (LineMoveOn). Text only: a correct plant presses nothing and
+    /// calls nothing of her exit, because her FinishVisit also turns his talker off for the rest of the visit, and his
+    /// spoken directions are this mechanic's loop. It is the shared dialogue UI's hint (VG_DialogueUI.SetHint, called, not
     /// changed), on this scene's own instance of it, because Vincent's caption rewrites its own hint slot every
     /// frame; with the Cafe's settings (Resources/CT_Dialogue_CafeTerrace, made from VG_Dialogue_StarryNight by
     /// CT_FrameSetup.MakeDialogueSettings).
@@ -77,6 +80,10 @@ namespace InnerFrame.CafeTerrace
         public const string LinePullOut = "Grab the frame to pull it out";                           // PLACEHOLDER
         public const string TitleNotHere = "Not quite here";                                         // PLACEHOLDER
         public const string LineTryAgain = "Grab the frame and try again";                           // PLACEHOLDER
+        // D's second clause: the way on is Charlyne's own Finish plate by the painter's spot (CT_ExitTrigger, its label
+        // "Finish visiting the café"). Text only: nothing here presses it or calls her exit (see the class summary)
+        public const string LineMoveOn = "press Finish visiting the café";                          // PLACEHOLDER
+        public const string LinePlantedRightHint = LinePullOut + " · " + LineMoveOn;               // D: two clauses, as LinePlantOrPutDown has
         // -------------------------------------------------------------------------------------------------------------
 
         /// <summary>Where this scene's hint and fallback captions take their placement and look (a VG_DialogueSettings in Resources).</summary>
@@ -101,7 +108,7 @@ namespace InnerFrame.CafeTerrace
                 case CT_FrameHint.ReadyToLook: return (TitleFind, LineHoldToLook);
                 case CT_FrameHint.Looking: return (TitleFind, LineRelease);
                 case CT_FrameHint.Looked: return (TitleFind, LinePlantOrPutDown);
-                case CT_FrameHint.PlantedRight: return (TitlePlanted, LinePullOut);
+                case CT_FrameHint.PlantedRight: return (TitlePlanted, LinePlantedRightHint);
                 case CT_FrameHint.PlantedWrong: return (TitleNotHere, LineTryAgain);
                 default: return (null, null);
             }
@@ -316,7 +323,7 @@ namespace InnerFrame.CafeTerrace
             else Debug.LogWarning($"[CT] No Resources/{DialogueSettingsName}: the frame's hint uses the shared UI's own settings.", this);
             ui.autoStep = Application.isPlaying;
             ui.FollowHead = false;   // placed beside the frame by PlaceHint, not once in front of the head
-            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineHoldToLook, LineRelease, LinePlantOrPutDown, LinePullOut, LineTryAgain });
+            ui.Prewarm(new[] { TitleFind, TitlePlanted, TitleNotHere, LineHoldToLook, LineRelease, LinePlantOrPutDown, LinePlantedRightHint, LineTryAgain });
             return ui;
         }
 

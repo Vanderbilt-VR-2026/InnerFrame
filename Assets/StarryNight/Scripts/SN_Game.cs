@@ -190,9 +190,19 @@ namespace InnerFrame.StarryNight
         public void Begin()
         {
             Started = true;
+            locallyWokenStars = 0;
             Clock = 0f;
             if (page != null) page.gameObject.SetActive(false);
             Enter(SN_State.Arrive);
+        }
+
+        int locallyWokenStars;
+        bool arrivalTitleShown;
+
+        void LateUpdate()
+        {
+            if (!arrivalTitleShown && locallyWokenStars >= PaintingArrivalTitle.RequiredPaintingStrokes)
+                arrivalTitleShown = PaintingArrivalTitle.TryShow("StarryNightArrivalTitle", Head);
         }
 
         void Update()
@@ -456,6 +466,7 @@ namespace InnerFrame.StarryNight
             var star = sky.FindStar(aim, layout.aimAssistDeg);
             if (star == null || star.IsWoken) return;
             WakeStar(star);
+            locallyWokenStars++;
             soundscape?.OnLocalStarWoken(star);
         }
 

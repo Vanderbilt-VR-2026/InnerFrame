@@ -108,6 +108,38 @@ public class VG_DialogueUI : MonoBehaviour
     /// <summary>The box's height now, in metres.</summary>
     public float BoxHeight => dialogue != null ? dialogue.Height * settings.Scale : 0f;
 
+    public SpeechToProxy AskVincent { get; set; }
+    VG_DialogueBox askBox;
+
+    bool ShowAskPrompt()
+    {
+        if (AskVincent == null && askBox == null) return false;
+        var eye = Head != null ? Head : Camera.main != null ? Camera.main.transform : null;
+        bool available = eye && SpeakerAnchor && AskVincent && AskVincent.isActiveAndEnabled
+            && !AskVincent.ConversationActive && !AskVincent.IsBusy && string.IsNullOrEmpty(AskVincent.BlockedBy)
+            && !ChoiceVisible && !HintDismissed && !IsSpeaking && !words.gameObject.activeSelf
+            && !(Voice && Voice.isPlaying) && !PlayerMenu.ModalOpen && !SceneFader.IsFading && !PaintingArrivalTitle.Visible;
+        if (available)
+        {
+            Vector3 toSpeaker = SpeakerAnchor.position - eye.position;
+            available = toSpeaker.sqrMagnitude <= 9f && Vector3.Angle(eye.forward, toSpeaker) <= 20f;
+        }
+        if (available && askBox == null)
+        {
+            askBox = VG_DialogueBox.Make(follow.Layout, settings, font, box, nameTab, starRing, star, onTop, true);
+            askBox.name = "Ask Vincent";
+            MenuLook.IconLine("Ask shortcut", askBox.Labels[0].transform.parent, "Hold {B} to ask Vincent",
+                askBox.Cap, settings.wordsColour, Vector2.zero, onTop);
+            foreach (var graphic in askBox.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
+        }
+        if (askBox != null)
+        {
+            askBox.gameObject.SetActive(available);
+            if (available) PositionAboveSpeaker(askBox.transform, askBox.Height * settings.Scale, eye);
+        }
+        return available;
+    }
+
     VG_FollowGroup follow;
     VG_DialogueBox dialogue;
     VG_Hint hint;
@@ -299,10 +331,11 @@ public class VG_DialogueUI : MonoBehaviour
         linger = Mathf.Max(0f, linger - dt);
         if (linger > 0f || held > 0f) Fade(words, visible, held, FadeSeconds);
         if (linger <= 0f) Fade(words, false, dt - held, SpeechFade);
-        Fade(hintGroup, hintShown && !HintDismissed && allowed, dt, settings.hintFadeIn > 0f ? settings.hintFadeIn : FadeSeconds);
+        Fade(hintGroup, hintShown && !HintDismissed && allowed && !PaintingArrivalTitle.Visible, dt, settings.hintFadeIn > 0f ? settings.hintFadeIn : FadeSeconds);
         follow.PlaceAutomatically = FollowHead;
         if (!FollowHead) follow.ReleaseView();
-        follow.DisplayCanvas.gameObject.SetActive(words.gameObject.activeSelf || hintGroup.gameObject.activeSelf);
+        bool askingAvailable = ShowAskPrompt();
+        follow.DisplayCanvas.gameObject.SetActive(words.gameObject.activeSelf || hintGroup.gameObject.activeSelf || askingAvailable);
         if (FollowingSpeaker && !follow.Placed) follow.Step(0f);
         else PositionSpeaker();
     }

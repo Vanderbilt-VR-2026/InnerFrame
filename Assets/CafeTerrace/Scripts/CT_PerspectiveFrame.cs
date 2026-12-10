@@ -73,6 +73,10 @@ namespace InnerFrame.CafeTerrace
         [Tooltip("The inner edge of the opening, drawn while looking from the found place.")]
         public Color foundEdge = new Color(1f, 0.78f, 0.32f, 1f);
 
+        // Player metres along the opening's normal. The original painting remains the approach cue.
+        const float TitleApproach = .18f, TitleReadingDistance = .40f;
+        float farthestFrontDistance;
+
         [Header("Set by CT_FrameSetup")]
         public Renderer overlay;
 
@@ -260,6 +264,58 @@ namespace InnerFrame.CafeTerrace
             OverlayAlpha = Looking || planted ? Mathf.MoveTowards(OverlayAlpha, want, Mathf.Max(0f, alphaPerSecond) * dt) : 0f;
             EdgeStrength = foundAndLooking ? 1f : planted ? OverlayAlpha : 0f;   // planted: the edge fades with the picture
             Show();
+
+            if (!arrivalTitleShown)
+            {
+                // Give the visitor a moment with the fully resolved picture before adding its title.
+                bool closeEnough = false;
+                if (Carry.Planted && PlantedCorrect && CurrentHead && overlay)
+                {
+                    float depth = FrontDistance();
+                    farthestFrontDistance = Mathf.Max(farthestFrontDistance, depth);
+                    closeEnough = depth > 0f && depth <= TitleReadingDistance
+                        && farthestFrontDistance - depth >= TitleApproach;
+                }
+                pictureHold = closeEnough && PictureInView() ? pictureHold + Mathf.Max(dt, 0f) : 0f;
+                if (pictureHold >= .65f && PaintingArrivalTitle.TryShow("CafeTerraceArrivalTitle", CurrentHead, overlay))
+                {
+                    arrivalTitleShown = true;
+                    frameTitle = overlay.GetComponentInChildren<PaintingArrivalTitle>();
+                }
+            }
+            else if (frameTitle && frameTitle.isActiveAndEnabled && !PictureInView())
+            {
+                Destroy(frameTitle.gameObject);
+                frameTitle = null;
+                pictureHold = 0f;
+                arrivalTitleShown = false;
+            }
+        }
+
+        PaintingArrivalTitle frameTitle;
+        bool arrivalTitleShown;
+        float pictureHold;
+
+        float FrontDistance()
+        {
+            Vector3 forward = Vector3.ProjectOnPlane(overlay.transform.forward, Vector3.up).normalized;
+            return Vector3.Dot(overlay.transform.position - CurrentHead.position, forward) / metresToWorld;
+        }
+
+        bool PictureInView()
+        {
+            if (!ViewingPlanted || OverlayAlpha < .999f || !overlay || !overlay.gameObject.activeInHierarchy || !overlay.enabled) return false;
+            var camera = Camera.main;
+            if (!camera || !overlay.sharedMaterial || !overlay.sharedMaterial.GetTexture("_BaseMap")) return false;
+            var center = overlay.bounds.center;
+            var ray = center - camera.transform.position;
+            if (Vector3.Dot(ray, overlay.transform.forward) <= 0f) return false;
+            Vector3 screen = camera.WorldToViewportPoint(center);
+            if (screen.z <= camera.nearClipPlane || screen.x < .1f || screen.x > .9f || screen.y < .1f || screen.y > .9f) return false;
+            // Same projection as CT_FrameWindow: the sightline through the opening must hit the picture.
+            var painterRay = Quaternion.Inverse(viewRotation) * ray;
+            float halfHeight = painterRay.z * viewTan;
+            return Mathf.Abs(painterRay.y) < halfHeight * .9f && Mathf.Abs(painterRay.x) < halfHeight * viewAspect * .9f;
         }
 
         void Measure()
@@ -290,6 +346,8 @@ namespace InnerFrame.CafeTerrace
             EndLook(false);
             Measure();
             PlantedCorrect = held || WithinTolerance;
+            farthestFrontDistance = CurrentHead && overlay ? FrontDistance() : 0f;
+            pictureHold = 0f;
             State = CT_FrameState.Planted;
             ViewingPlanted = PlantedCorrect && InFoundPlace(false);
             // planted from the found place while looking: the picture stays as it was, no blink off and back

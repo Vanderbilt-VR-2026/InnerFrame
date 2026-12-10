@@ -171,29 +171,40 @@ public static class MenuLook
 
     /// <summary>One centred line of text with buttons in it, as icons: "Hold {grip} on the top bar to move  ·  {menu}
     /// to close". Its centre sits at `at` (metres). Its root's sizeDelta is its size (canvas units).</summary>
-    public static RectTransform IconLine(string name, Transform parent, string text, float cap, Color colour, Vector2 at)
+    public static RectTransform IconLine(string name, Transform parent, string text, float cap, Color colour, Vector2 at, Material material = null)
     {
         var root = VG_UI.Rect(name, parent, new Vector2(0.5f, 0.5f), at);
         float key = cap * 2.8f, gap = cap * 0.45f;   // the circle: a bit taller than the words, so the icon reads
         var parts = new System.Collections.Generic.List<(RectTransform rect, float width, bool isText)>();
-        int i = 0;
-        while (i < text.Length)
+        foreach (string piece in System.Text.RegularExpressions.Regex.Split(text, @"(\{(?:menu|grip|[A-Z])\})"))
         {
-            int menu = text.IndexOf(MenuToken, i, System.StringComparison.Ordinal);
-            int gripAt = text.IndexOf(GripToken, i, System.StringComparison.Ordinal);
-            int next = menu < 0 ? gripAt : gripAt < 0 ? menu : Mathf.Min(menu, gripAt);
-            string words = (next < 0 ? text.Substring(i) : text.Substring(i, next - i)).Trim();
-            if (words.Length > 0)
+            string words = piece.Trim();
+            if (words.Length == 0) continue;
+            if (words == MenuToken || words == GripToken)
             {
-                var label = VG_UI.Label("Words", root, Font, cap, colour, new Vector2(0f, 0.5f), TextAnchor.MiddleLeft, null);
+                var icon = KeyIcon(root, words == MenuToken ? Icon.Menu : Icon.Grip, Vector2.zero, key);
+                parts.Add((icon, key, false));
+            }
+            else if (words.Length == 3 && words[0] == '{' && words[2] == '}' && words[1] >= 'A' && words[1] <= 'Z')
+            {
+                float diameter = cap * 1.8f;
+                var circle = VG_UI.Picture("Key " + words[1], root, KeySprite, Vector2.one * .5f,
+                    Vector2.zero, Vector2.one * diameter, 0f, material);
+                var letter = VG_UI.Label("Letter", circle.transform, Font, cap * .8f, KeyLetter,
+                    Vector2.one * .5f, TextAnchor.MiddleCenter, material);
+                letter.text = words[1].ToString();
+                VG_UI.Fit(letter, Vector2.zero);
+                parts.Add((circle.rectTransform, diameter, false));
+            }
+            else
+            {
+                var label = VG_UI.Label("Words", root, Font, cap, colour, new Vector2(0f, .5f), TextAnchor.MiddleLeft, material);
                 label.text = words;
                 parts.Add((label.rectTransform, label.preferredWidth / VG_UI.UnitsPerMetre, true));
             }
-            if (next < 0) break;
-            bool isMenu = next == menu;
-            parts.Add((KeyIcon(root, isMenu ? Icon.Menu : Icon.Grip, Vector2.zero, key), key, false));
-            i = next + (isMenu ? MenuToken.Length : GripToken.Length);
         }
+        if (material != null)
+            foreach (var graphic in root.GetComponentsInChildren<UnityEngine.UI.Graphic>()) graphic.material = material;
         float total = gap * Mathf.Max(0, parts.Count - 1);
         foreach (var part in parts) total += part.width;
         float x = -total / 2f;

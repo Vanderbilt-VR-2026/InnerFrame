@@ -100,6 +100,9 @@ namespace InnerFrame.CafeTerrace
         public const string LinePlantedRight = "There. A night without black: only blue, and violet, and green.";               // PLACEHOLDER
         public const string LineOffer = "And take this, the painting as I made it. Hold it up beside the frame.";               // PLACEHOLDER
         public const string LineGhost = "Here. This is where I stood.";                                                         // PLACEHOLDER
+        /// <summary>His correction for a wrong plant when the way is known (2026-12-10, Cici's structure; Serena owns the
+        /// words): {0} is Way, the same words the plate ends with. LinePlantedWrong is said only with no head to measure from.</summary>
+        public const string LinePlantedWrongWay = "Not there. {0}.";                                                           // PLACEHOLDER
         public static readonly string[] PlaceholderLines = { LineTake, LineFind, LinePlantedWrong, LinePlantedRight, LineOffer, LineGhost };
 
         // ---- PLACEHOLDER HINTS (for Serena to replace): a title (the goal), a line under it (the action) ----------
@@ -199,8 +202,31 @@ namespace InnerFrame.CafeTerrace
             return (title, line);
         }
 
+        /// <summary>WHICH WAY TO GO (2026-12-10): while the painting is still to find and the frame is in a hand or planted
+        /// wrong, the line ends with where his spot is from the visitor's FACE (`spot`: CT_FrameHints.SpotFromHead, x to the
+        /// right, y ahead, player metres) and roughly how far, e.g. "… · Go left, a few steps". Nothing is added inside the
+        /// plant's region (CT_PerspectiveFrame.PlantRadius), or with no head. The same plate; it changes as they move.</summary>
+        public static string WithWay(string line, CT_FrameHint h, bool resolved, Vector2? spot)
+        {
+            if (line == null || resolved || spot == null) return line;
+            if (h != CT_FrameHint.PlantedWrong && h != CT_FrameHint.ReadyToLook && h != CT_FrameHint.Looked) return line;
+            string way = Way(spot.Value);
+            return way == null ? line : line + " · " + way;
+        }
+
+        /// <summary>"Go left, a few steps" and the like, for his spot at `spot` from the face; null within the plant's region.</summary>
+        public static string Way(Vector2 spot)
+        {
+            float d = spot.magnitude;
+            if (d <= CT_PerspectiveFrame.PlantRadius) return null;
+            string dir = Mathf.Abs(spot.x) >= Mathf.Abs(spot.y) ? (spot.x >= 0f ? "right" : "left") : (spot.y >= 0f ? "forward" : "back");
+            string far = d <= 2f ? "a step or two" : d <= 4f ? "a few steps" : "further";
+            return $"Go {dir}, {far}";
+        }
+
         /// <summary>The wrong plants in a visit after which the golden ghost of the frame stands where a right plant stands.</summary>
-        public const int GhostAfterMisses = 2;
+        /// 2 until 2026-12-10; 1 since the plant's region is 1 m (CT_PerspectiveFrame.PlantRadius): almost nobody misses twice.
+        public const int GhostAfterMisses = 1;
 
         /// <summary>The hint's lower edge is on the line of sight through this point: above the opening's top edge by
         /// the 4 cm top bar and 3 cm of air, in player metres.</summary>
@@ -362,14 +388,23 @@ namespace InnerFrame.CafeTerrace
         {
             if (State != CT_FrameStep.FindThePainting) return;
             WrongPlants++;
+            string way = WayNow();   // one way for his line and the plate (ShowHint reads WayNow too)
             if (WrongPlants == GhostAfterMisses && Ghost == null)
             {
                 Ghost = CT_FrameGhost.Make(frame, transform);
                 Debug.Log($"[CT] the golden ghost at the wrong plant {WrongPlants} t={Clock:F1}{(Ghost == null ? ": NOT MADE (see the warning)" : "")}");
-                if (Ghost != null) { Give(LineGhost); return; }
+                if (Ghost != null) { Give(way == null ? LineGhost : LineGhost + " " + way + "."); return; }
             }
-            Give(LinePlantedWrong);
+            Give(way == null ? LinePlantedWrong : string.Format(LinePlantedWrongWay, way));
         }
+
+        /// <summary>His spot from the visitor's face now (CT_FrameHints.SpotFromHead); null with no head.</summary>
+        Vector2? SpotNow() => frame != null && frame.Bound && frame.CurrentHead != null
+            ? CT_FrameHints.SpotFromHead(frame.CurrentHead.position, CT_FrameHints.HeadYaw(frame.CurrentHead), frame.Target.position, frame.MetresToWorld)
+            : (Vector2?)null;
+
+        /// <summary>Which way to go now, as the plate and his correction both say it (Way); null inside the plant's region.</summary>
+        public string WayNow() { var spot = SpotNow(); return spot == null ? null : Way(spot.Value); }
 
         void Give(string line) { LastLine = pending = line; pendingAt = Clock; LinesGiven++; }
 
@@ -378,6 +413,7 @@ namespace InnerFrame.CafeTerrace
         {
             var h = HintFor(frame.Carry.Held, frame.Carry.Planted, frame.PlantedCorrect, frame.Looking, LookedSinceTaken, ShowingRefusal, FinishWait, task: !Resolved);
             var (title, line) = TextFor(h, Resolved, FinishWait, Ghost != null, CoffeeNow);
+            line = WithWay(line, h, Resolved, SpotNow());
             if (h == Hint && title == HintTitle && line == HintLine && !force) return;
             Hint = h;
             (HintTitle, HintLine) = (title, line);

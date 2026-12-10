@@ -298,6 +298,52 @@ namespace InnerFrame.CafeTerrace
             }
             Info($"[rigScale {F(m)}] L5 HEADING (frame turned from his heading, on his spot: IN/out (yaw error)): {yaws}");
             Check(inside > 0f || region.Contains("0cm@0:IN"), $"[rigScale {F(m)}] L5: his spot at his heading is inside (largest inside {F(inside * 100f, 1)} player cm, smallest outside {F(outside * 100f, 1)} player cm; world radius = player radius x rigScale)");
+            // SNAP (2026-12-10, fix/frame-snap): the 1 m plant region and its 0.25 s glide, through XRI with the
+            // TrackedPoseDrivers ON. The head and the frame both about 1.2 m to the side of his spot / the found pose
+            // (outside), 0.9 m (inside, the frame 30 degrees off), and 0.9 m on the other side held REVERSED (180 degrees).
+            // Outside first, so it is a wrong plant made before any right one.
+            if (w.FoundPose(out var target))
+            {
+                float targetYaw = target.rotation.eulerAngles.y;
+                Vector3 side = Quaternion.Euler(0f, his + 90f, 0f) * Vector3.forward;
+                foreach (var (label, off, turn) in new[] { ("OUTSIDE 1.2 m", 1.2f, 30f), ("INSIDE 0.9 m", 0.9f, 30f), ("INSIDE 0.9 m REVERSED 180", -0.9f, 180f) })
+                {
+                    if (!grab.isSelected)
+                    {
+                        bool again = false; string whyAgain = "";
+                        yield return Take(true, (g, x) => { again = g; whyAgain = x; });
+                        if (!again) { Check(false, $"[rigScale {F(m)}] SNAP {label}: the frame taken again ({whyAgain})"); break; }
+                        R.selectInput.QueueManualState(true, 1f);
+                    }
+                    eye = new Pose(spot + side * off * m + Vector3.up * 1.6f * m, Quaternion.Euler(0f, his, 0f));
+                    yield return HoldTurned(his, his + turn);
+                    yield return Settle(0.3f, 6);
+                    Vector3 heldAt = carry.transform.position; float heldYaw = CT_FrameCarry.Yaw(carry.transform.forward, 0f);
+                    float fromTarget = Flat(heldAt - target.position).magnitude / m, headFrom = w.Distance, heldOff = Mathf.Abs(Mathf.DeltaAngle(heldYaw, targetYaw));
+                    R.selectInput.QueueManualState(false, 0f);
+                    yield return Settle(1.0f, 20);
+                    float nowYaw = CT_FrameCarry.Yaw(carry.transform.forward, 0f);
+                    float endOff = Flat(carry.transform.position - target.position).magnitude / m, endYawOff = Mathf.Abs(Mathf.DeltaAngle(nowYaw, targetYaw));
+                    float moved = Flat(carry.transform.position - heldAt).magnitude / m, turnedSince = Mathf.Abs(Mathf.DeltaAngle(nowYaw, heldYaw));
+                    string snapSeen = $"released {F(fromTarget * 100f, 1)} player cm from the target pose, the frame {F(heldOff, 1)} deg off its heading, the head {F(headFrom * 100f, 1)} cm from his spot -> " +
+                                  $"planted {carry.Planted}, right {w.PlantedCorrect}, still gliding {carry.Settling}; 1 s later {F(endOff * 100f, 2)} cm and {F(endYawOff, 2)} deg from the target pose, " +
+                                  $"{F(moved * 100f, 1)} cm and {F(turnedSince, 1)} deg from where it was let go";
+                    if (Mathf.Abs(off) > CT_PerspectiveFrame.PlantRadius)
+                        Check(carry.Planted && !w.PlantedCorrect && !carry.Settling && moved < 0.01f && turnedSince < 1f,
+                            $"[rigScale {F(m)}] SNAP {label}: wrong, NOT snapped: it stands where it was let go at the held heading ({snapSeen})");
+                    else
+                        Check(carry.Planted && w.PlantedCorrect && !carry.Settling && endOff < 0.005f && endYawOff < 0.5f,
+                            $"[rigScale {F(m)}] SNAP {label}: right, and it has glided onto the target pose ({snapSeen})");
+                }
+                if (!grab.isSelected)
+                {
+                    bool again = false; string whyAgain = "";
+                    yield return Take(true, (g, x) => { again = g; whyAgain = x; });
+                    if (!Require(again, "SNAP: the frame taken again for L5 (" + whyAgain + ")")) yield break;
+                    R.selectInput.QueueManualState(true, 1f);
+                }
+            }
+            else Check(false, $"[rigScale {F(m)}] SNAP: no found pose to measure against");
             // the plant: on his spot, his heading, let go
             eye = new Pose(spot + Vector3.up * 1.6f * m, Quaternion.Euler(0f, his, 0f));
             yield return HoldAt(his);
@@ -326,6 +372,24 @@ namespace InnerFrame.CafeTerrace
             // waits for him (FinishWait). So the way on is pressed now, without drinking.
             Destroy(standIn.root.gameObject);
             done(coffee.Now == CT_CoffeeStep.AtTable || coffee.Now == CT_CoffeeStep.WalkingBack || coffee.Now == CT_CoffeeStep.Home);
+        }
+
+        /// <summary>The frame in the right hand in front of the eye along `placeYaw`, turned to `frameYaw` (HoldAt, with the
+        /// place and the heading apart: for a frame held reversed).</summary>
+        IEnumerator HoldTurned(float placeYaw, float frameYaw)
+        {
+            Quaternion Q(float yaw) => Quaternion.Euler(10f, yaw, 4f);
+            Vector3 want = eye.position + Quaternion.Euler(0f, placeYaw, 0f) * new Vector3(0f, -0.10f, 0.45f) * m;
+            float cmd = frameYaw; Vector3 hp = want;
+            SetHand(R, hp, Q(cmd));
+            yield return Settle(0.25f, 6);
+            for (int it = 0; it < 3; it++)
+            {
+                cmd += Mathf.DeltaAngle(CT_FrameCarry.Yaw(carry.transform.forward, frameYaw), frameYaw); SetHand(R, hp, Q(cmd));
+                yield return Settle(0.12f, 4);
+                hp += want - carry.transform.position; SetHand(R, hp, Q(cmd));
+                yield return Settle(0.12f, 4);
+            }
         }
 
         IEnumerator HoldAt(float target)

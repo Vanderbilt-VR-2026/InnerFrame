@@ -33,6 +33,7 @@ public class ArrivalHint : MonoBehaviour
 
     static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        if (PaintingArrivalTitle.ForScene(scene.name)) return; // these titles carry the menu shortcut
         if (mode != LoadSceneMode.Single || !PaintingNames.IsPainting(scene.name)) return;
         if (PlayerMenu.BackFrom(scene.name, PlayerMenu.Instance != null ? PlayerMenu.Instance.homeScene : PaintingNames.Gallery) == null) return;
         var go = new GameObject("Arrival Hint");

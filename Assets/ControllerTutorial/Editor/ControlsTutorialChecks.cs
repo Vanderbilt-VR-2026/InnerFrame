@@ -490,6 +490,23 @@ public static class ControlsTutorialChecks
                     : head != null && Vector3.Distance(adapter.GazePoint, head.position) < .001f,
                 (portrait ? "Gallery portrait" : "Bedroom Vincent v2") + ": gaze targets the portrait/head rather than the easel");
             Call(adapter, "Update"); manager.Present(1f);
+            if (!portrait)
+            {
+                Check(manager.VisibleStep == null, "Bedroom leaves the B prompt to the speaker caption");
+                var bedroomCaption = VanGoghCaption.Make(vincent.transform, talker.labelOffset);
+                var view = bedroomCaption.GetComponentInChildren<VG_DialogueUI>(true);
+                view.AskVincent = talker;
+                bedroomCaption.Hint("Hold B to ask Vincent", "B");
+                Call(bedroomCaption, "Step", 1f);
+                var ask = view.LayoutRoot.Find("Ask Vincent");
+                Check(ask && ask.gameObject.activeInHierarchy && !view.HintVisible, "Bedroom shows one overhead B prompt");
+                eye.transform.rotation *= Quaternion.Euler(0f, 90f, 0f);
+                Call(bedroomCaption, "Step", 1f);
+                Check(ask && !ask.gameObject.activeInHierarchy, "looking away hides the overhead B prompt");
+                Call(adapter, "OnDisable"); Call(view, "OnDisable");
+                Call(manager, "OnDestroy"); Object.DestroyImmediate(manager.gameObject);
+                continue;
+            }
             Check(manager.VisibleStep == TutorialStep.Vincent, (portrait ? "Gallery" : "Bedroom") + ": looking at the real Vincent asset within 3 m offers B");
             var root = manager.View.LayoutRoot;
             var box = manager.View.DisplayCanvas.GetComponentInChildren<VG_DialogueBox>();

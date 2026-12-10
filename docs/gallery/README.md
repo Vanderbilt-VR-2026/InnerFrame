@@ -21,6 +21,11 @@ Open `Assets/Scenes/Gallery.unity` and press Play (XR Device Simulator) or build
 
 On first arrival, choose **Follow Vincent** to follow the gold to Vincent’s self-portrait and then to the next unfinished painting, or **Explore Freely** to browse without a trail. In the Gallery, **Menu → My Visit** lets you change mode or review progress. See [Choosing a Gallery visit](../gallery-welcome/README.md).
 
+Until you choose, and in Follow Vincent while a stop is left, a one-line sign on the wall to the left of Vincent's
+portrait names the next stop: "Your journey starts in The Bedroom.", then "Your journey continues in ..." (placeholder
+words, Serena's to write). It is gone in Explore Freely and once all four stops are complete. It is made when the Gallery
+loads (`Assets/GalleryStartCaption`), not saved in the scene.
+
 ## Layout (Unity coordinates)
 
 **One source of truth: `Assets/Art/Gallery/Layout/GalleryLayout.asset`** (class `Assets/Art/Gallery/Scripts/GalleryLayout.cs`).
@@ -236,6 +241,10 @@ the bench or The Bedroom changed, then **Build Layout**. Check it with **Tools >
 (`GalleryLayoutCheck`: order, places, no stands, every painting pointable, labels, spotlights, the light budget, a second
 run changing nothing; each with a control that must fail) and, in Play mode, `GalleryLayoutPlayCheck` (simulated XR input:
 point, rim, trigger, menu, Enter into each scene from 2 m, 5 m and across the room; the menu's closing rules; the music).
+The start sign beside Vincent's portrait has its own Play check, `GalleryStartCaptionPlayCheck`
+(**InnerFrame > Gallery > Run Start Caption Play Check**): at rigScale 1 / worldScale 1, 1 / 1.125 and 0.8 / 0.9, each with the
+sign off and on, its line from the next stop, where it hangs, what it covers on screen, and Vincent's own panels unchanged
+against the run without it.
 
 Batch:
 
@@ -247,6 +256,7 @@ Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Ga
 Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryLayoutCheck.RunBatch -glLog <file>
 Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryDecorCheck.RunBatch -quit
 Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryLayoutPlayCheck.RunBatch -gpOut <dir>
+Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryStartCaptionPlayCheck.RunBatch -gscOut <dir>
 ```
 
 To rebuild the meshes from Cici's Tripo GLBs (the `gallery-tripo` folder, not in the repo):
@@ -257,6 +267,9 @@ Blender --background --factory-startup --python Art/Source/Gallery/make_tripo_pr
 
 ## Hardware tests to run on a headset
 
+- The start sign left of Vincent's portrait (Follow Vincent): readable from the end of the gold trail and from about 2 m
+  without stepping closer; it covers none of his portrait, its label or his words; it is gone after Explore Freely; after
+  The Bedroom is complete it names Café Terrace at Night.
 - Spawn: you face The Bedroom; Vincent's portrait is on your left by the door; nothing is in the way.
 - Point at each painting from close, from the middle and from across the room: the rim shows, the trigger opens the menu
   beside it (or in front of you from afar), readable; Enter fades into the right scene; the blank frame says Not painted yet.

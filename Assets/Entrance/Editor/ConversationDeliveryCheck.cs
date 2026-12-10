@@ -44,36 +44,29 @@ public static class ConversationDeliveryCheck
         // The B reminder must not replace trigger instructions or grow each frame.
         while (w.game.voice.Busy) w.game.voice.Step(100f);
         var lateUpdate = typeof(SN_Conversation).GetMethod("LateUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
-        var hintUi = w.game.ui.DisplayCanvas.GetComponentInChildren<VG_Hint>(true);
-        var hintPlate = (RectTransform)hintUi.transform.Find("Plate");
-        var instructionLabel = hintUi.transform.Find("Instruction").GetComponent<UnityEngine.UI.Text>();
-        var buttonLine = (RectTransform)hintUi.transform.Find("Line");
+        var enter = typeof(SN_Game).GetMethod("Enter", BindingFlags.Instance | BindingFlags.NonPublic);
         foreach (var step in new[] { SN_State.Arrive, SN_State.Sit, SN_State.Lantern, SN_State.Stars, SN_State.Wind, SN_State.Dawn, SN_State.Done })
         {
-            string instruction = SN_Game.HintFor(step);
-            w.game.ui.SetHint(SN_Game.TitleFor(step), instruction);
+            enter.Invoke(w.game, new object[] {step});
+            string instruction = w.game.PhysicalInstructions ? null : SN_Game.HintFor(step);
             string title = w.game.ui.HintTitle;
             lateUpdate.Invoke(bridge, null);
-            string combined = w.game.ui.HintLine;
-            Check(combined.StartsWith(instruction) && combined.Contains("{B}") && w.game.ui.HintTitle == title,
-                step + " retains its title and instruction alongside B");
-            Check(hintPlate.sizeDelta.x <= VG_UI.U(VG_DialogueBox.Width) + .01f
-                && instructionLabel.gameObject.activeSelf && instructionLabel.text == instruction
-                && instructionLabel.rectTransform.anchoredPosition.y > buttonLine.anchoredPosition.y,
-                step + " renders instruction above B and keeps the plate within dialogue width");
-            for (int frame = 0; frame < 10; frame++) lateUpdate.Invoke(bridge, null);
-            Check(w.game.ui.HintLine == combined, step + " does not append B repeatedly");
+            Check(w.game.ui.HintLine == instruction && w.game.ui.HintTitle == title,
+                step + " keeps its activity instruction separate from the speaker prompt");
+            Check(talk.SceneContext.Contains(w.game.State.ToString()), "conversation context reflects the active story state");
         }
         string beforeConversation = w.game.ui.HintLine;
         Set("Recording"); Set("Idle"); lateUpdate.Invoke(bridge, null);
-        Check(w.game.ui.HintLine == beforeConversation, "conversation restores the combined hint without duplication");
-        w.game.ui.SetHint(SN_Game.PageTitle, SN_Game.TakeThePage);
+        Check(w.game.ui.HintLine == beforeConversation, "conversation restores the activity hint without duplication");
+        enter.Invoke(w.game, new object[] {SN_State.Dawn});
+        typeof(SN_Game).GetField("pageShown", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(w.game, true);
+        w.game.RefreshActivityHint();
         lateUpdate.Invoke(bridge, null);
         string pageHint = w.game.ui.HintLine;
-        Check(w.game.ui.HintTitle == SN_Game.PageTitle && pageHint.StartsWith(SN_Game.TakeThePage),
+        Check(pageHint == (w.game.PhysicalInstructions ? null : SN_Game.TakeThePage) && (w.game.PhysicalInstructions || w.game.ui.HintTitle == SN_Game.PageTitle),
             "B reminder retains Dawn's specific page title and instruction");
         Set("Recording"); Set("Idle"); lateUpdate.Invoke(bridge, null);
-        Check(w.game.ui.HintTitle == SN_Game.PageTitle && w.game.ui.HintLine == pageHint,
+        Check((w.game.PhysicalInstructions || w.game.ui.HintTitle == SN_Game.PageTitle) && w.game.ui.HintLine == pageHint,
             "conversation restores the exact page title and instruction");
         w.game.ui.SetHint("Dawn", null);
         lateUpdate.Invoke(bridge, null);

@@ -274,6 +274,11 @@ public class SpeechToProxy : MonoBehaviour
     {
         if (voice == null) voice = GetComponentInChildren<AudioSource>();
         if (dialogueUI == null) caption = VanGoghCaption.Make(transform, labelOffset);
+        if (PaintingArrivalTitle.ForScene(gameObject.scene.name))
+        {
+            var view = dialogueUI != null ? dialogueUI : caption != null ? caption.GetComponentInChildren<VG_DialogueUI>(true) : null;
+            if (view != null) view.AskVincent = this;
+        }
         SetState(State.Idle);
         VincentVoice.Warm();   // load his headset voice now, so his first answer doesn't wait for it
         VincentEars.Warm();    // and the speech-to-text that sends your question to Convai as text

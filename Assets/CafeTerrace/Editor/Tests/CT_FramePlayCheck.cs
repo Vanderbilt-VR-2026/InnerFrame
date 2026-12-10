@@ -178,27 +178,45 @@ namespace InnerFrame.CafeTerrace
                 foreach (var y in HoldAt(target)) yield return y;
                 float held = YawOf(carry.transform); Vector3 heldAt = carry.transform.position;
                 Check(Mathf.Abs(Mathf.DeltaAngle(held, target)) < 0.5f, at + $"the hand holds the frame at that heading ({F(Mathf.DeltaAngle(hisYaw, held), 2)} from his)");
+                // 2026-12-10: where it stands is read AT THE PLANT (CT_FrameCarry.PlantedAt), no longer some frames after the
+                // let-go: a plant scored right then settles to the found pose (CT_PerspectiveFrame), so it moves afterwards
+                Pose? plantedPose = null; Action<Pose> atPlant = pose => plantedPose = pose;
+                carry.PlantedAt += atPlant;
                 foreach (var y in Release()) yield return y;
-                float now = YawOf(carry.transform); Vector3 nowAt = carry.transform.position;
-                Check(!grab.isSelected && carry.Planted && !carry.Returning && !carry.AtRest && Flat(nowAt - heldAt) < 1e-3f * carry.MetresToWorld,
+                carry.PlantedAt -= atPlant;
+                float now = plantedPose.HasValue ? CT_FrameCarry.Yaw(plantedPose.Value.rotation * Vector3.forward, 0f) : YawOf(carry.transform);
+                Vector3 nowAt = plantedPose.HasValue ? plantedPose.Value.position : carry.transform.position;
+                Check(plantedPose.HasValue && !grab.isSelected && carry.Planted && !carry.Returning && !carry.AtRest && Flat(nowAt - heldAt) < 1e-3f * carry.MetresToWorld,
                     at + $"THE GRIP LET GO (SelectExit): it stands where it was let go, not on its way back (planted {carry.Planted}, returning {carry.Returning}, at rest {carry.AtRest}; {F(Flat(nowAt - heldAt) / m, 4)} player m across from where it was let go)");
                 Check(heldUntilSettled && !hintBlank,
                     at + $"between the let-go and LateUpdate, which settles it, it still reads as held, and the plate never goes blank (held then {heldUntilSettled}, a blank hint {hintBlank}; else a frame of no hint, and a hand-over could not be told from a let-go)");
                 Check(Mathf.Abs(Mathf.DeltaAngle(held, now)) < 1f,
-                    at + $"it stands at the held heading within 1 degree (held {F(held)}, stands {F(now)}, diff {F(Mathf.Abs(Mathf.DeltaAngle(held, now)))})");
+                    at + $"at the plant it stands at the held heading within 1 degree (held {F(held)}, stands {F(now)}, diff {F(Mathf.Abs(Mathf.DeltaAngle(held, now)))})");
                 yield return 1.2f;
                 float later = YawOf(carry.transform);
-                Check(carry.Planted && Mathf.Abs(Mathf.DeltaAngle(now, later)) < 0.01f && (carry.transform.position - nowAt).magnitude < 1e-4f * carry.MetresToWorld,
-                    at + $"1.2 s later (XRI's detach has run) it is still there, as it was planted: moved {F((carry.transform.position - nowAt).magnitude / m, 5)} player m, turned {F(Mathf.DeltaAngle(now, later), 3)} degrees since");
-                bool want = Mathf.Abs(off) <= 10f;
+                // 2026-12-10: it was "1.2 s later it is still there, as it was planted" for every plant. Still so for a plant
+                // scored wrong; a plant scored right has settled to the found pose by then (settleSeconds 0.7)
+                if (w.PlantedCorrect)
+                {
+                    bool hasPose = w.FoundPose(out var foundPose);
+                    float offAt = (carry.transform.position - foundPose.position).magnitude, offYaw = Quaternion.Angle(carry.transform.rotation, foundPose.rotation);
+                    Check(hasPose && carry.Planted && !carry.Settling && offAt < 2e-3f * carry.MetresToWorld && offYaw < 0.5f,
+                        at + $"1.2 s later (XRI's detach has run) it is still planted and has settled to the found pose: {F(offAt / m, 5)} player m and {F(offYaw, 3)} degrees from it (it stood {F(Mathf.DeltaAngle(now, later), 2)} degrees off at the plant)");
+                }
+                else
+                    Check(carry.Planted && Mathf.Abs(Mathf.DeltaAngle(now, later)) < 0.01f && (carry.transform.position - nowAt).magnitude < 1e-4f * carry.MetresToWorld,
+                        at + $"1.2 s later (XRI's detach has run) it is still there, as it was planted: moved {F((carry.transform.position - nowAt).magnitude / m, 5)} player m, turned {F(Mathf.DeltaAngle(now, later), 3)} degrees since");
+                bool want = Mathf.Abs(off) <= 10f;   // the visitor's FACE within the planted view's window (the frame's heading is no longer scored)
                 if (want && hisAwayBefore)
                     Check(!hisGivenBack, at + "Vincent's hint, put away while it was in a hand, stayed away through the let-go: never given back in between (it would snap in front of the head, over the opening)");
                 else if (want) Info(at + "Vincent's hint was not out when it was let go (not put away): its staying away is not asked here");
                 if (w.PlantedCorrect) right++;
-                Check(w.PlantedCorrect == want && w.ViewingPlanted == want,
-                    at + $"scored {(want ? "right, and looked through from where he stood" : "wrong")} (PlantedCorrect {w.PlantedCorrect}, ViewingPlanted {w.ViewingPlanted}; hint {quest.Hint})");
+                // 2026-12-10: it was PlantedCorrect == want (30 degrees off was scored wrong). Position only: right at every
+                // heading; the planted view still asks the face turned his way
+                Check(w.PlantedCorrect && w.ViewingPlanted == want,
+                    at + $"scored right (position only){(want ? ", and looked through from where he stood" : "; the face turned 30 degrees away, the planted view does not show")} (PlantedCorrect {w.PlantedCorrect}, ViewingPlanted {w.ViewingPlanted}; hint {quest.Hint})");
             }
-            Check(right == 3, $"of {Offsets.Length} let-go plants on his spot, the 3 within 10 degrees of his heading are scored right ({right})");
+            Check(right == Offsets.Length, $"of {Offsets.Length} let-go plants on his spot, all are scored right, position only (2026-12-10; it was the 3 within 10 degrees of his heading): {right}");
 
             // ---- a hand-over: the left hand takes it from the right, on his spot facing his way (where a plant would be
             // scored right and chime). Neither a plant nor a refusal, in the call itself or after it ----

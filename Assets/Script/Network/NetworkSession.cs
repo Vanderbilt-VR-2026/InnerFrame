@@ -239,37 +239,19 @@ public class NetworkSession : MonoBehaviour
         if (runner != null) Destroy(runner.gameObject);
     }
 
-    const float SpawnClearance = 0.25f;   // metres kept between a shifted player's head and a wall
-
-    // Slot 0 stays put, then 1 m right, 1 m left, 2 m right... or as far the other way, if a wall or furniture is in
-    // the way or there's no floor there. Stays put if neither side will do.
+    // Slot 0 stays put, then 1 m right, 1 m left, 2 m right... unless a wall or furniture is in the way.
     void ShiftRig(Transform rig, Transform eyes, int slot)
     {
         if (slot <= 0 || spawnSpacing <= 0f) return;
 
         float dist = (slot + 1) / 2 * spawnSpacing * (slot % 2 == 1 ? 1f : -1f);
         var offset = rig.right * dist;
-        if (!CanStandAt(rig, eyes, offset))
-        {
-            offset = -offset;
-            if (!CanStandAt(rig, eyes, offset)) return;
-        }
+        var head = eyes.position;
+        if (Physics.Linecast(head, head + offset, ~0, QueryTriggerInteraction.Ignore)) return;
 
         var cc = rig.GetComponent<CharacterController>();
         if (cc) cc.enabled = false;
         rig.position += offset;
         if (cc) cc.enabled = true;
-    }
-
-    static bool CanStandAt(Transform rig, Transform eyes, Vector3 offset)
-    {
-        var head = eyes.position;
-        if (Physics.Linecast(head, head + offset + offset.normalized * SpawnClearance, ~0, QueryTriggerInteraction.Ignore)) return false;
-        // a scene whose floor has no collider here can't tell, so only where there is a floor now must there be one there
-        float down = head.y - rig.position.y + 0.5f;
-        if (PlayerAvatarRig.FloorBelow(head, down, rig.position.y) == null) return true;
-        // the first thing below must be that floor, not a bed or a table
-        return Physics.Raycast(head + offset, Vector3.down, out var under, down, ~0, QueryTriggerInteraction.Ignore)
-            && Mathf.Abs(under.point.y - rig.position.y) < 0.4f;
     }
 }

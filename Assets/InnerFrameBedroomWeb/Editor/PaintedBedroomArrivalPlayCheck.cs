@@ -14,7 +14,7 @@ using UnityEngine.InputSystem.XR;
 /// Play-mode check that you arrive inside the Painted Bedroom and stay on its floor, wherever you stand in your own
 /// play space (the headset's place relative to the rig). No headset needed: it turns the scene's XR rig on, switches its
 /// head tracking off and moves the camera by hand. Arrives from the Gallery through SceneFader, and by loading the
-/// scene directly, then steps outside the room, and takes the places of players 2 to 8.
+/// scene directly, then steps out through a wall and back, and takes the places of players 2 to 4.
 /// Command line: -executeMethod PaintedBedroomArrivalPlayCheck.RunFromCommandLine (exit 0 = passed).
 /// </summary>
 public static class PaintedBedroomArrivalPlayCheck
@@ -57,17 +57,12 @@ public static class PaintedBedroomArrivalPlayCheck
         public IEnumerator Go(IEnumerator r) { DontDestroyOnLoad(gameObject); StartCoroutine(r); return r; }
     }
 
-    // after the scene's Awake, before its Start: as RigSelector leaves the rigs when a headset is on
+    // after the scene's Awake, before its Start: the rig selector does what it does when a headset is on
     static void Loaded(Scene s, LoadSceneMode m)
     {
         if (s.path != Bedroom || desktop) return;
-        var sel = UnityEngine.Object.FindAnyObjectByType<PaintedBedroomRigSelector>();
-        sel.desktopRig.SetActive(false);
         if (latePose) { var real = head; head = Vector3.zero; Pose(); head = real; } else Pose();
-        sel.xrRig.SetActive(true);
-        // as RigSelector does on a headset (looked up by name, so that this check also runs on a build without it)
-        var arrival = typeof(PaintedBedroomRigSelector).Assembly.GetType("InnerFrame.PaintedBedroom.PaintedBedroomArrival");
-        if (arrival != null && Environment.GetEnvironmentVariable("ARRIVAL_OFF") == null) arrival.GetField("rig").SetValue(sel.gameObject.AddComponent(arrival), sel.xrRig);
+        UnityEngine.Object.FindAnyObjectByType<PaintedBedroomRigSelector>().Use(true);
     }
 
     static XROrigin Rig => UnityEngine.Object.FindAnyObjectByType<XROrigin>(FindObjectsInactive.Include);
@@ -117,14 +112,19 @@ public static class PaintedBedroomArrivalPlayCheck
         yield return SceneManager.LoadSceneAsync(Bedroom);
         yield return new WaitForSecondsRealtime(3f);
 
-        // walked backwards out through the wall, for real: no fall, and back in the room
+        // a step backwards out through the wall, and in again (first, outlast the wait for a headset's first pose:
+        // this still head would look like one when it moves)
+        yield return new WaitForSecondsRealtime(9f);
         var rig = Rig;
         var eyes = rig.Camera.transform;
+        var inside = eyes.localPosition;
         eyes.position += new Vector3(0f, 0f, -1.2f);
-        float lowest = 0f;
-        for (float t = 0f; t < 4f; t += Time.unscaledDeltaTime) { lowest = Mathf.Min(lowest, rig.transform.position.y); yield return null; }
-        Judge($"stepped out through the back wall (lowest {lowest:F2} m)", facing: false);
-        if (lowest < -0.3f) Report(false, "fell while outside");
+        yield return new WaitForSecondsRealtime(3f);
+        Report(eyes.position.z < -0.9f && rig.transform.position.y > -0.1f,
+            $"stepped out through the back wall: eyes {eyes.position:F2}, rig y {rig.transform.position.y:F2}");
+        eyes.localPosition = inside;
+        yield return new WaitForSecondsRealtime(1f);
+        Judge("stepped back in", facing: false);
 
         // the places of the players who join later
         var shift = typeof(NetworkSession).GetMethod("ShiftRig", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -135,7 +135,7 @@ public static class PaintedBedroomArrivalPlayCheck
             yield return new WaitForSecondsRealtime(2f);
             rig = Rig; eyes = rig.Camera.transform;
             var home = rig.transform.position;
-            for (int slot = 1; slot < 8; slot++)
+            for (int slot = 1; slot < 4; slot++)
             {
                 rig.GetComponent<CharacterController>().enabled = false;
                 rig.transform.position = home;

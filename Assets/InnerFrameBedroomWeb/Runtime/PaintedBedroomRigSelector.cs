@@ -1,3 +1,4 @@
+using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.XR;
 
@@ -19,13 +20,15 @@ namespace InnerFrame.PaintedBedroom
                 yield return null;
         }
 
-        void Awake()
+        void Awake() => Use(XRSettings.isDeviceActive);
+
+        /// <summary>Turns on the headset's rig or the desktop one (public for the checks).</summary>
+        public void Use(bool headset)
         {
-            bool headset = XRSettings.isDeviceActive;
             if (xrRig != null) xrRig.SetActive(headset);
             if (desktopRig != null) desktopRig.SetActive(!headset || xrRig == null);
             // the desktop walker starts where it is placed; a headset's player stands wherever they are in their own room
-            if (headset && xrRig != null) gameObject.AddComponent<PaintedBedroomArrival>().rig = xrRig;
+            if (headset && xrRig != null) gameObject.AddComponent<PaintedBedroomArrival>().eyes = xrRig.GetComponent<XROrigin>().Camera.transform;
         }
     }
 }

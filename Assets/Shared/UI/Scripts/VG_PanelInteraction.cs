@@ -50,6 +50,9 @@ public sealed class VG_PanelInteraction : MonoBehaviour, IPointerEnterHandler, I
     public Button CloseButton { get; private set; }
     public bool Dragging => pointer.HasValue || gripHand != null;
     public bool UsesWholeFaceGrip => wholeFaceGrip && movable != null;
+    /// <summary>Off: never a native Grip target, so a ray resting on it neither moves it nor refuses that hand's grab of a
+    /// scene object (AllowsSceneSelection). Trigger still operates its buttons (×). Vincent's spoken words turn it off.</summary>
+    public bool NativeGrip { get; set; } = true;
     public Vector3 GripHandlePoint => rectangle != null ? rectangle.TransformPoint(GripStrip.center) : transform.position;
     public Action DragStarted { get; set; }
 
@@ -147,7 +150,7 @@ public sealed class VG_PanelInteraction : MonoBehaviour, IPointerEnterHandler, I
         float best = reach;
         foreach (var surface in surfaces)
         {
-            if (surface == null || !surface.Ready || surface.movable == null || surface.MovementBlocked ||
+            if (surface == null || !surface.Ready || surface.movable == null || !surface.NativeGrip || surface.MovementBlocked ||
                 !surface.HitGrip(ray, best, out float distance)) continue;
             nearest = surface; best = distance;
         }

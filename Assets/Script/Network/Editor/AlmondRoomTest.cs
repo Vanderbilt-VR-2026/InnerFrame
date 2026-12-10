@@ -13,7 +13,7 @@ using UnityEngine;
 ///                      Editor's G does), moves it, opens some blossoms with it, and blooms the tree. Passes if its own
 ///                      story got to Done and the other player's link re-sends Done (the round trip).
 ///   ALMOND_ROLE=follow only puts its own letter away, once the lead has closed theirs and opened the window (its own
-///                      must still be up). Passes if its story went through ReadLetter, TakeBrush, Paint, Done, its brush followed the lead's (moved off the sill, can't be taken), at
+///                      must still be up). Passes if its story went through ReadLetter, TakeBrush, Paint, Done, its brush followed the lead's (moved off the sill, can't be taken), he didn't tell it to paint, at
 ///                      least one blossom opened on it before Done, and the brush went back to the sill when let go.
 /// With ALMOND_CASE=leave in both, the lead instead goes back to the Gallery while painting. The follower passes if its
 /// tree doesn't bloom, its story stays at Paint, and the brush is back on the sill, free to take.
@@ -28,6 +28,7 @@ public static class AlmondRoomTest
     static int step;
     static double stepStarted, started;
     static bool lead, leaveCase, left;
+    static double toldSince;
     static double leftAt, blossomsSeenAt;
     static int paintedWas;
     // the follower's observations
@@ -53,7 +54,7 @@ public static class AlmondRoomTest
     {
         lead = Environment.GetEnvironmentVariable("ALMOND_ROLE") == "lead";
         leaveCase = Environment.GetEnvironmentVariable("ALMOND_CASE") == "leave";
-        left = false;
+        left = false; toldSince = -1;
         paintedWas = PlayerPrefs.GetInt(PaintingNames.AlmondPaintedPref, 0);   // leaving the studio sets it; put back at the end
         step = 0; stepStarted = started = EditorApplication.timeSinceStartup;
         statesSeen = ""; keptReading = followed = blossomsBeforeDone = returned = roundTrip = false; maxBrushOff = 0f; blossomsAtPaint = 0;
@@ -168,6 +169,14 @@ public static class AlmondRoomTest
         }
     }
 
+    static bool BeingTold(AS_Game game)
+    {
+        object Get(string field) => typeof(AS_Game).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+        string line = game.layout.lineSweep;
+        return (string)Get("lineNow") == line || ((bool)Get("lineLoading") && (string)Get("lineComing") == line)
+               || ((System.Collections.Generic.List<string>)Get("lineQueue")).Contains(line);
+    }
+
     static void FollowStep(AS_Game game)
     {
         if (game.State != lastState) { lastState = game.State; statesSeen += (statesSeen.Length > 0 ? " > " : "") + game.State; Log($"state {game.State}"); }
@@ -183,6 +192,10 @@ public static class AlmondRoomTest
             if (!followed) Log("the brush follows the other player's");
             followed = true;
             maxBrushOff = Mathf.Max(maxBrushOff, Vector3.Distance(game.brush.transform.position, home));
+            // Vincent tells whoever has the brush how to paint, not us (a moment's grace: he stops when the pose arrives)
+            if (!BeingTold(game)) toldSince = -1;
+            else if (toldSince < 0) toldSince = EditorApplication.timeSinceStartup;
+            else if (EditorApplication.timeSinceStartup - toldSince > 0.5) { Finish(false, "Vincent tells this player to paint while the other one has the brush"); return; }
             if (game.brush.enabled) { Finish(false, "the brush can be taken while the other player holds it"); return; }
         }
         // the lead's few buds, while the story is still at Paint (not the final wave, which opens them all)

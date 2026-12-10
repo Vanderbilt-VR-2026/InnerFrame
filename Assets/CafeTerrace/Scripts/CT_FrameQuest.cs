@@ -23,28 +23,24 @@ namespace InnerFrame.CafeTerrace
                        //    Before 2026-12-10 this was None: nothing said what the visit was for until the frame was in a hand
     }
 
-    /// <summary>Which of the two tests a wrong plant failed (CT_FrameQuest.MissFor): the head too far from his spot, or
-    /// on it with the frame turned more than foundYawDegrees off his heading, and which way to turn it.</summary>
-    public enum CT_PlantMiss { None, Spot, TurnLeft, TurnRight }
-
     /// <summary>
     /// The Cafe Terrace's steps around the perspective frame, shaped like SN_Game: an enum, the conditions in Step(dt),
     /// and Enter, which logs "[CT] &lt;step&gt; t=&lt;seconds&gt;", raises StepEntered and gives Vincent his line.
     ///   Take the frame  ->  Find where the painting is  ->  A night without black
     /// Nothing here can fail: a frame planted in the wrong place gets one line from Vincent and can be pulled out again.
     ///
-    /// THE TASK AND THE STEPS (2026-12-10, from the 12/09 Quest pass: "the player is never told what the task is, never
-    /// told why a plant failed"). Vincent's first line, as he hands over the frame, says what the visit is for (LineTake:
-    /// find where he stood to paint this, and stand the frame there facing the way he faced), and the same goal is the
-    /// plate's first title (TitleTask, hint H, shown from the start, before the frame is taken). From there each title
-    /// names the step, Starry Night style (SN_Game.TitleFor), and each line its control (StepTitles, in order):
-    ///   take the frame (H) -> find where he stood (A) -> look through the frame (B) -> stand it facing the way he painted
-    ///   (C) -> found (D) -> have a coffee with him (D, the coffee under way) -> finish by his easel (D, he is home).
-    /// A WRONG PLANT SAYS WHICH TEST FAILED (MissFor, from the frame's own Distance and TurnBy at the plant): not where he
-    /// stood, or the right spot facing the wrong way, with which way to turn it (the visitor's own, as CT_FrameHints).
-    /// Vincent's one line for it says the same (LinePlantedWrong or LinePlantedTurned). THE SECOND WRONG PLANT IN A VISIT
-    /// (GhostAfterMisses; only plants scored wrong count, refusals and right plants do not) stands a golden ghost of the
-    /// frame where a right plant stands (CT_FrameGhost), and his line for it is LineGhost. Once shown it stays.
+    /// THE TASK AND THE STEPS (2026-12-10, from the 12/09 Quest pass: "the player is never told what the task is"; the
+    /// words are Cici's approved demo copy, still placeholders for Serena). Vincent's first line, as he hands over the
+    /// frame, says what the visit is for (LineTake: he painted this from one spot, find where he stood), and the plate
+    /// shows the first step from the start, before the frame is taken (hint H). Each title names the step, Starry Night
+    /// style (SN_Game.TitleFor), and each line what to do (StepTitles, in order):
+    ///   take Vincent's frame (H) -> find where he stood (A) -> look through it (B) -> stand it there (C) -> found (D)
+    ///   -> have a coffee with Vincent (D, the coffee under way) -> finish by his easel (D, he is home).
+    /// A WRONG PLANT gets one line from him (LinePlantedWrong) and E on the plate: not here, walk a little, try again.
+    /// Scoring asks only where the visitor stands (CT_PerspectiveFrame), so there is one kind of miss. THE SECOND WRONG
+    /// PLANT IN A VISIT (GhostAfterMisses; only plants scored wrong count, refusals and right plants do not) stands a
+    /// golden ghost of the frame at the found pose (CT_FrameGhost), his line for it is LineGhost, and from then until the
+    /// goal is found E, A and C's line is LineGoldenOutline. Once shown it stays.
     ///
     /// THE HINT follows the frame and the hand, not the step (HintFor): one title, the goal, and one smaller line
     /// under it, the action, never more. While the trigger is held it says "Release to hear Vincent": his direction
@@ -90,7 +86,7 @@ namespace InnerFrame.CafeTerrace
     /// His lines go through CT_FrameVoice, the one channel he also gives his
     /// hints on, so a story line and a hint never overlap (VincentVoice.Speak for the clip, SpeechToProxy.Say to play it).
     ///
-    /// THE SEVEN LINES AND THE HINT TEXTS BELOW ARE PLACEHOLDERS, written by the build, not by the writer.
+    /// THE SIX LINES AND THE HINT TEXTS BELOW ARE PLACEHOLDERS, written by the build, not by the writer.
     /// Serena: replace them here. LineOffer is his line when he holds out the painting (CT_Parchment), the first time
     /// the trigger is let go; CT_FrameBootstrap gives it, after that release's direction (CT_FrameVoice.After).
     /// </summary>
@@ -98,56 +94,49 @@ namespace InnerFrame.CafeTerrace
     {
         // ---- PLACEHOLDER LINES (for Serena to replace) -------------------------------------------------------------
         // the task, as he hands over the frame: what the visit is for, not which button to press
-        public const string LineTake = "Here, take my frame. Find the spot where I stood to paint this terrace, and stand the frame in the ground there, facing the way I faced."; // PLACEHOLDER
+        public const string LineTake = "I painted this terrace from one spot, and one spot only. Take my frame — find where I stood."; // PLACEHOLDER
         public const string LineFind = "Walk with it. When the picture and the square agree, set it in the ground.";            // PLACEHOLDER
-        public const string LinePlantedWrong = "Not from there, I think. Pull it up and look again. There is no hurry.";        // PLACEHOLDER: a wrong spot
-        public const string LinePlantedTurned = "From here, yes. But it must face the way I faced. Turn it and try again.";     // PLACEHOLDER: the right spot, the wrong way
+        public const string LinePlantedWrong = "Not here. Walk a little, and try again.";                                       // PLACEHOLDER
         public const string LinePlantedRight = "There. A night without black: only blue, and violet, and green.";               // PLACEHOLDER
         public const string LineOffer = "And take this, the painting as I made it. Hold it up beside the frame.";               // PLACEHOLDER
-        public const string LineGhost = "Look, the golden square. That is where I stood. Stand behind it, looking down the street, and set my frame in its place."; // PLACEHOLDER: the second miss
-        public static readonly string[] PlaceholderLines = { LineTake, LineFind, LinePlantedWrong, LinePlantedTurned, LinePlantedRight, LineOffer, LineGhost };
+        public const string LineGhost = "Here. This is where I stood.";                                                         // PLACEHOLDER
+        public static readonly string[] PlaceholderLines = { LineTake, LineFind, LinePlantedWrong, LinePlantedRight, LineOffer, LineGhost };
 
         // ---- PLACEHOLDER HINTS (for Serena to replace): a title (the goal), a line under it (the action) ----------
         // {A} draws the A button in a circle (VG_DialogueUI.SetHint). Each title names the step (StepTitles), each line its control
-        // H, the first step: the task itself, before the frame is taken (Vincent says it in LineTake)
-        public const string TitleTask = "Stand his frame where he painted";                          // PLACEHOLDER
-        public const string LineTakeFrame = "Grab the frame beside Vincent";                         // PLACEHOLDER
-        public const string TitleFind = "Find where he stood";                                       // PLACEHOLDER: A
-        public const string TitleLook = "Look through the frame";                                    // PLACEHOLDER: B
-        public const string TitleFaceHisWay = "Stand it facing the way he painted";                  // PLACEHOLDER: C
-        public const string LineHoldToLook = "Hold the trigger to look through";                     // PLACEHOLDER
+        // H, the first step, before the frame is taken (Vincent says the task in LineTake)
+        public const string TitleTask = "Take Vincent's frame";                                      // PLACEHOLDER
+        public const string LineTakeFrame = "Reach out and take it.";                                // PLACEHOLDER
+        public const string TitleFind = "Find where he stood";                                       // PLACEHOLDER
+        public const string TitleLook = "Look through it";                                           // PLACEHOLDER
+        public const string TitleStand = "Stand it there";                                           // PLACEHOLDER
+        public const string LineHoldToLook = "Hold the trigger to look through.";                    // PLACEHOLDER
         public const string LineRelease = "Release to hear Vincent";                                 // PLACEHOLDER
-        // C. Letting go plants it (CT_FrameCarry), so the gesture people make comes first and A second. It was
-        // "Press {A} to plant it here · let go to put it down", where "put it down" named the let-go that then sent
-        // the frame back to its rest (until 2026-12-09)
-        public const string LinePlantOrPutDown = "Let go or press {A} to plant it here";            // PLACEHOLDER
-        // A. The first hint in a hand names the plant too, not only after the first look (C)
-        public const string LineLookOrPlant = LineHoldToLook + " · let go or press {A} to plant it"; // PLACEHOLDER
+        // C. Letting go plants it (CT_FrameCarry), so the gesture people make comes first and A second
+        public const string LinePlantOrPutDown = "Let go to stand it here · or press {A}";          // PLACEHOLDER
         public const string LinePullOut = "Grab the frame to pull it out";                           // PLACEHOLDER
         // F, a let-go refused (no ground to stand it on)
         public const string TitleNotHere = "Not quite here";                                         // PLACEHOLDER
         public const string LineTryAgain = "Grab the frame and try again";                           // PLACEHOLDER
-        // E, planted wrong, by the test that failed (MissFor). It was F's "Not quite here" for both until 2026-12-10, which
-        // pointed at the position when the failure is most often the heading (12 degrees either side: 24 of 360)
-        public const string TitleWrongSpot = "Not where he stood";                                   // PLACEHOLDER
-        public const string LineWrongSpot = "Grab the frame and try another spot";                   // PLACEHOLDER
-        public const string TitleWrongWay = "Right spot, facing the wrong way";                      // PLACEHOLDER
-        public const string LineTurnLeft = "Grab the frame and turn it to your left";                // PLACEHOLDER
-        public const string LineTurnRight = "Grab the frame and turn it to your right";              // PLACEHOLDER
+        // E, planted wrong (one kind of miss: where the visitor stands)
+        public const string TitleWrong = "Not here";                                                 // PLACEHOLDER
+        public const string LineWalkOn = "Walk a little, and try again.";                            // PLACEHOLDER
+        // E, A and C's line once the golden ghost stands and the goal is not found yet
+        public const string LineGoldenOutline = "Stand the frame in the golden outline.";            // PLACEHOLDER
         // D's second clause: the way on is Charlyne's own Finish plate by the painter's spot (CT_ExitTrigger, its label
         // "Finish visiting the café"). Text only: nothing here presses it or calls her exit (see the class summary)
         public const string LineMoveOn = "press Finish visiting the café";                          // PLACEHOLDER
         public const string LinePlantedRightHint = LinePullOut + " · " + LineMoveOn;               // D: two clauses, as LinePlantOrPutDown has
         // D's title, and A, B and C's once the frame has been planted right: the goal is found, so the title no longer asks for it
-        public const string TitleFound = "You found where he stood";                                 // PLACEHOLDER
+        public const string TitleFound = "You found where he stood.";                                // PLACEHOLDER
         // D while the coffee is under way (CT_Coffee: he walks to his table, sets the cup down, waits), then once he is
         // home again. The way on stays in the line: the coffee is optional
-        public const string TitleCoffee = "Have a coffee with him";                                  // PLACEHOLDER
+        public const string TitleCoffee = "Have a coffee with Vincent";                              // PLACEHOLDER
         public const string LineCoffeeCup = "Grab the cup and lift it to drink · " + LineMoveOn;     // PLACEHOLDER
         public const string TitleFinish = "Finish by his easel";                                     // PLACEHOLDER
         public const string LineFinish = "Point at Finish visiting the café and pull the trigger";   // PLACEHOLDER
         /// <summary>The steps' titles, in the order a visit meets them (the first is the task).</summary>
-        public static readonly string[] StepTitles = { TitleTask, TitleFind, TitleLook, TitleFaceHisWay, TitleFound, TitleCoffee, TitleFinish };
+        public static readonly string[] StepTitles = { TitleTask, TitleFind, TitleLook, TitleStand, TitleFound, TitleCoffee, TitleFinish };
         // G: Finish pressed while the ask waits for the coffee (CT_Coffee.FinishWait)
         public const string TitleCupFirst = "Put the cup down first";                               // PLACEHOLDER
         public const string TitleVincentComing = "Vincent is coming back";                          // PLACEHOLDER
@@ -179,12 +168,11 @@ namespace InnerFrame.CafeTerrace
             switch (h)
             {
                 case CT_FrameHint.Untaken: return (TitleTask, LineTakeFrame);
-                case CT_FrameHint.ReadyToLook: return (TitleFind, LineLookOrPlant);
+                case CT_FrameHint.ReadyToLook: return (TitleFind, LineHoldToLook);
                 case CT_FrameHint.Looking: return (TitleLook, LineRelease);
-                case CT_FrameHint.Looked: return (TitleFaceHisWay, LinePlantOrPutDown);
+                case CT_FrameHint.Looked: return (TitleStand, LinePlantOrPutDown);
                 case CT_FrameHint.PlantedRight: return (TitleFound, LinePlantedRightHint);
-                // E without its miss: the spot (MissFor puts the position first). As shown, by the miss: TextFor below
-                case CT_FrameHint.PlantedWrong: return (TitleWrongSpot, LineWrongSpot);
+                case CT_FrameHint.PlantedWrong: return (TitleWrong, LineWalkOn);
                 // a refused let-go reuses E's words: "Not quite here" is what happened and "Grab the frame and try again"
                 // what to do (it is back beside Vincent). Not Vincent's LinePlantedWrong: "Pull it up" names nothing here
                 case CT_FrameHint.Refused: return (TitleNotHere, LineTryAgain);
@@ -194,32 +182,21 @@ namespace InnerFrame.CafeTerrace
         }
 
         /// <summary>The title and the line as shown: TextFor, with the goal found once the frame has been planted right
-        /// (`resolved`: A, B and C say TitleFound), G's title by why the Finish waits, E's by which test failed (`miss`),
-        /// and D's by the coffee (`coffee`: under way, have a coffee with him; he is home again, finish by his easel).</summary>
+        /// (`resolved`: A, B and C say TitleFound), G's title by why the Finish waits, E, A and C's line once the golden
+        /// ghost stands and the goal is not found (`ghost`: stand it in the golden outline), and D's by the coffee (`coffee`: under way, have a coffee with him; he is home again, finish by his easel).</summary>
         public static (string title, string line) TextFor(CT_FrameHint h, bool resolved, CT_FinishWait finishWait,
-            CT_PlantMiss miss = CT_PlantMiss.None, CT_CoffeeStep coffee = CT_CoffeeStep.Waiting)
+            bool ghost = false, CT_CoffeeStep coffee = CT_CoffeeStep.Waiting)
         {
             var (title, line) = TextFor(h);
             if (resolved && (h == CT_FrameHint.ReadyToLook || h == CT_FrameHint.Looking || h == CT_FrameHint.Looked)) title = TitleFound;
             if (h == CT_FrameHint.FinishWaits && finishWait == CT_FinishWait.VincentComing) title = TitleVincentComing;
-            if (h == CT_FrameHint.PlantedWrong && (miss == CT_PlantMiss.TurnLeft || miss == CT_PlantMiss.TurnRight))
-                (title, line) = (TitleWrongWay, miss == CT_PlantMiss.TurnLeft ? LineTurnLeft : LineTurnRight);
+            if (ghost && !resolved && (h == CT_FrameHint.PlantedWrong || h == CT_FrameHint.ReadyToLook || h == CT_FrameHint.Looked)) line = LineGoldenOutline;
             if (h == CT_FrameHint.PlantedRight)
             {
                 if (coffee == CT_CoffeeStep.Walking || coffee == CT_CoffeeStep.SettingDown || coffee == CT_CoffeeStep.AtTable) (title, line) = (TitleCoffee, LineCoffeeCup);
                 else if (coffee == CT_CoffeeStep.WalkingBack || coffee == CT_CoffeeStep.Home) (title, line) = (TitleFinish, LineFinish);
             }
             return (title, line);
-        }
-
-        /// <summary>Which test a plant failed, from the frame's own measures at the plant (CT_PerspectiveFrame.Distance,
-        /// the head from his spot in player metres, and TurnBy, the turn that would bring the frame round to his heading,
-        /// positive to the visitor's right). The spot first: turning the frame in the wrong place cannot help. None: neither.</summary>
-        public static CT_PlantMiss MissFor(float distance, float turnBy, float foundRadius, float foundYawDegrees)
-        {
-            if (distance > foundRadius) return CT_PlantMiss.Spot;
-            if (Mathf.Abs(turnBy) > foundYawDegrees) return turnBy > 0f ? CT_PlantMiss.TurnRight : CT_PlantMiss.TurnLeft;
-            return CT_PlantMiss.None;
         }
 
         /// <summary>The wrong plants in a visit after which the golden ghost of the frame stands where a right plant stands.</summary>
@@ -279,8 +256,6 @@ namespace InnerFrame.CafeTerrace
         public bool VincentHintPutAway { get; private set; }
         /// <summary>Plants scored wrong in this visit while the painting was still to find (the steps at FindThePainting).</summary>
         public int WrongPlants { get; private set; }
-        /// <summary>Which test the last wrong plant failed (E's text says so).</summary>
-        public CT_PlantMiss LastMiss { get; private set; }
         /// <summary>The golden ghost of the frame where a right plant stands: made at the GhostAfterMisses-th wrong plant, then kept.</summary>
         public CT_FrameGhost Ghost { get; private set; }
         /// <summary>The coffee, for D's title (CT_FrameBootstrap sets it; none: D as before the coffee).</summary>
@@ -380,13 +355,11 @@ namespace InnerFrame.CafeTerrace
             Give(LineFor(s));
         }
 
-        /// <summary>A plant scored wrong: which test failed (E says so), and his one line for it; at the
-        /// GhostAfterMisses-th in the visit, the golden ghost instead, and his line points at it. Only while the painting is
-        /// still to find: after a right plant, a wrong one is the visitor's own play.</summary>
+        /// <summary>A plant scored wrong: his one line for it; at the GhostAfterMisses-th in the visit, the golden ghost
+        /// instead, and his line points at it. Only while the painting is still to find: after a right plant, a wrong one
+        /// is the visitor's own play.</summary>
         void PlantedWrong()
         {
-            var miss = MissFor(frame.Distance, frame.TurnBy, frame.foundRadius, frame.foundYawDegrees);
-            LastMiss = miss == CT_PlantMiss.None ? CT_PlantMiss.Spot : miss;   // scored wrong on the edge of a margin: the spot
             if (State != CT_FrameStep.FindThePainting) return;
             WrongPlants++;
             if (WrongPlants == GhostAfterMisses && Ghost == null)
@@ -395,7 +368,7 @@ namespace InnerFrame.CafeTerrace
                 Debug.Log($"[CT] the golden ghost at the wrong plant {WrongPlants} t={Clock:F1}{(Ghost == null ? ": NOT MADE (see the warning)" : "")}");
                 if (Ghost != null) { Give(LineGhost); return; }
             }
-            Give(LastMiss == CT_PlantMiss.Spot ? LinePlantedWrong : LinePlantedTurned);
+            Give(LinePlantedWrong);
         }
 
         void Give(string line) { LastLine = pending = line; pendingAt = Clock; LinesGiven++; }
@@ -404,7 +377,7 @@ namespace InnerFrame.CafeTerrace
         void ShowHint(bool force)
         {
             var h = HintFor(frame.Carry.Held, frame.Carry.Planted, frame.PlantedCorrect, frame.Looking, LookedSinceTaken, ShowingRefusal, FinishWait, task: !Resolved);
-            var (title, line) = TextFor(h, Resolved, FinishWait, LastMiss, CoffeeNow);
+            var (title, line) = TextFor(h, Resolved, FinishWait, Ghost != null, CoffeeNow);
             if (h == Hint && title == HintTitle && line == HintLine && !force) return;
             Hint = h;
             (HintTitle, HintLine) = (title, line);
@@ -528,8 +501,8 @@ namespace InnerFrame.CafeTerrace
             else Debug.LogWarning($"[CT] No Resources/{DialogueSettingsName}: the frame's hint uses the shared UI's own settings.", this);
             ui.autoStep = Application.isPlaying;
             ui.FollowHead = false;   // placed beside the frame by PlaceHint, not once in front of the head
-            ui.Prewarm(new[] { TitleTask, LineTakeFrame, TitleFind, TitleLook, TitleFaceHisWay, TitleNotHere, LineLookOrPlant, LineRelease, LinePlantOrPutDown,
-                LinePlantedRightHint, LineTryAgain, TitleWrongSpot, LineWrongSpot, TitleWrongWay, LineTurnLeft, LineTurnRight,
+            ui.Prewarm(new[] { TitleTask, LineTakeFrame, TitleFind, TitleLook, TitleStand, TitleNotHere, LineHoldToLook, LineRelease, LinePlantOrPutDown,
+                LinePlantedRightHint, LineTryAgain, TitleWrong, LineWalkOn, LineGoldenOutline,
                 TitleFound, TitleCoffee, LineCoffeeCup, TitleFinish, LineFinish, TitleCupFirst, TitleVincentComing, LineThenHeAsks });
             return ui;
         }

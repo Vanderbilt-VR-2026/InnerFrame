@@ -136,7 +136,7 @@ namespace InnerFrame.CafeTerrace
             string c = CT_FrameQuest.LinePlantOrPutDown, a = CT_FrameQuest.TextFor(CT_FrameHint.ReadyToLook).line;
             Check(c.StartsWith("Let go") && c.IndexOf("{A}", StringComparison.Ordinal) > 0 && !c.Contains("put it down"),
                 $"C leads with letting go and names A second, and no longer calls the let-go \"put it down\": \"{c}\"");
-            Check(a == CT_FrameQuest.LineLookOrPlant && a.Contains("trigger") && a.IndexOf("let go", StringComparison.Ordinal) < a.IndexOf("{A}", StringComparison.Ordinal) && a.IndexOf("let go", StringComparison.Ordinal) > 0,
+            Check(a == CT_FrameQuest.LineHoldToLook && a.Contains("trigger") && a.IndexOf("let go", StringComparison.Ordinal) < a.IndexOf("{A}", StringComparison.Ordinal) && a.IndexOf("let go", StringComparison.Ordinal) > 0,
                 $"A, the first hint in a hand, names the trigger, then letting go, then A: \"{a}\"");
             // the plate splits a line at its one button and rebuilds it with a space either side: none may sit at an end
             var withKey = new[] { c, a }.Where(t => t.Contains("{")).ToList();
@@ -161,9 +161,9 @@ namespace InnerFrame.CafeTerrace
             [CT_FrameHint.Untaken] = (CT_FrameQuest.TitleTask, CT_FrameQuest.LineTakeFrame),
             [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineHoldToLook + " · let go or press {A} to plant it"),
             [CT_FrameHint.Looking] = (CT_FrameQuest.TitleLook, CT_FrameQuest.LineRelease),
-            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleFaceHisWay, CT_FrameQuest.LinePlantOrPutDown),
+            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleStand, CT_FrameQuest.LinePlantOrPutDown),
             [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitleFound, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
-            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleWrongSpot, CT_FrameQuest.LineWrongSpot),
+            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineWalkOn),
             [CT_FrameHint.Refused] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
             [CT_FrameHint.FinishWaits] = (CT_FrameQuest.TitleCupFirst, CT_FrameQuest.LineThenHeAsks),
         };
@@ -709,8 +709,8 @@ namespace InnerFrame.CafeTerrace
                 Check(quest.Hint == CT_FrameHint.None && !ui.HintVisible && quest.HintLine == null, at + $"{what}: no hint (visible {ui.HintVisible})");
             }
             Check(new[] { false, true }.All(held => new[] { false, true }.All(look => new[] { false, true }.All(seen => CT_FrameQuest.HintFor(held, true, false, look, seen) == CT_FrameHint.PlantedWrong)))
-                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleWrongSpot, CT_FrameQuest.LineWrongSpot),
-                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleWrongSpot}\" / \"{CT_FrameQuest.LineWrongSpot}\" (the spot's; the heading's in CT_GuidanceCheck)");
+                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineWalkOn),
+                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleWrong}\" / \"{CT_FrameQuest.LineWalkOn}\"");
             carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
             Check(carry.TryPlant() && !w.PlantedCorrect, at + "planted a metre too far, for the hint");
             ExpectHint(CT_FrameHint.PlantedWrong, "E. NOT IN A HAND, PLANTED WRONG: not left blank");

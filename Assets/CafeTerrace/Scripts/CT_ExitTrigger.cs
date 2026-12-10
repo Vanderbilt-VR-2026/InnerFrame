@@ -121,7 +121,9 @@ namespace InnerFrame.CafeTerrace
 
         void FinishVisit()
         {
-            if (finished || PlayerMenu.MenuOpen || SceneFader.IsFading || (talker != null && talker.IsBusy)) return;
+            // BlocksSceneInput, not MenuOpen (as the card's Picked, below): MenuOpen also counts any controller ray resting on
+            // any shown panel (Vincent's subtitle, a hint plate), so with the idle hand on one the plate dropped every press
+            if (finished || PlayerMenu.BlocksSceneInput || SceneFader.IsFading || (talker != null && talker.IsBusy)) return;
             finished = true;
             if (talker != null)
             {
@@ -181,7 +183,7 @@ namespace InnerFrame.CafeTerrace
                     facing.y = 0f;
                     if (facing.sqrMagnitude > 0.001f) finishPlate.rotation = Quaternion.LookRotation(facing);
                 }
-                FinishButton.interactable = !PlayerMenu.MenuOpen && !SceneFader.IsFading && (talker == null || !talker.IsBusy);
+                FinishButton.interactable = !PlayerMenu.BlocksSceneInput && !SceneFader.IsFading && (talker == null || !talker.IsBusy);
             }
             Flow.Step(Time.deltaTime);
             StepRoomWalk(Time.deltaTime);

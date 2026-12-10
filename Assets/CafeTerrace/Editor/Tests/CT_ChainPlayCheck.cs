@@ -50,6 +50,15 @@ namespace InnerFrame.CafeTerrace
             if (SessionState.GetBool(On, false)) { EditorApplication.update -= Tick; EditorApplication.update += Tick; }
         }
 
+        /// <summary>After Follow: -ctStill, the visitor stands where they pressed and he walks off alone; -ctLag, the visitor
+        /// keeps 8 player m behind him. Neither: 1.2 player m behind, as before.</summary>
+        public static string After => Array.IndexOf(Environment.GetCommandLineArgs(), "-ctStill") >= 0 ? "still"
+            : Array.IndexOf(Environment.GetCommandLineArgs(), "-ctLag") >= 0 ? "lag" : "follow";
+
+        /// <summary>-ctCup: the way on by taking Vincent's cup at the table, and nothing else (no sip, not put down, no
+        /// Finish press); the card's answer is then pressed with the other (left) ray, the right hand holding the cup.</summary>
+        public static bool Cup => Array.IndexOf(Environment.GetCommandLineArgs(), "-ctCup") >= 0;
+
         public static void RunBatch()
         {
             var args = Environment.GetCommandLineArgs();
@@ -428,6 +437,44 @@ namespace InnerFrame.CafeTerrace
             Vector3 side = Flat(cafe.SpawnPose.position - plate.position).normalized;
             // L7 SIDE: from 1 m to the side, toward where the visitor came in (as a visitor stands after the plant), the frame
             // planted: what the right ray meets (Info); then Cici's two no-code fallbacks, each a row
+            float until;
+            if (CT_ChainPlayCheck.Cup)
+            {
+                var coffee = FindAnyObjectByType<CT_Coffee>();
+                if (!Require(coffee != null && coffee.Cup != null && coffee.Now == CT_CoffeeStep.AtTable, $"-ctCup: the cup is on the table and he is at it ({(coffee != null ? coffee.Now.ToString() : "no coffee")})")) yield break;
+                var cupGrab = coffee.Cup.GetComponent<XRGrabInteractable>();
+                if (grab.isSelected) { R.selectInput.QueueManualState(false, 0f); yield return Settle(0.6f, 10); }
+                Vector3 c = coffee.Cup.transform.position;
+                Vector3 from = Flat(c - coffee.StandAt).normalized; if (from.sqrMagnitude < 0.5f) from = side;
+                var standAt = c + from * 0.45f * m; standAt.y = cafe.PainterPose.position.y + 1.6f * m;
+                SetEye(standAt, c);
+                SetHand(L, HandRest(L), eye.rotation);
+                var look = Quaternion.LookRotation(c - eye.position);
+                for (int k = 0; k < 8; k++)
+                {
+                    var caster = R.nearInteractionCaster as SphereInteractionCaster;
+                    Vector3 off = caster != null && caster.effectiveCastOrigin != null ? caster.effectiveCastOrigin.position - Ctl(R).position : Vector3.zero;
+                    SetHand(R, c - off, look);
+                    yield return Frames(4);
+                }
+                yield return Settle(0.2f, 6);
+                var figure = coffee.Cup != null && talker != null ? talker.transform.Find("Figure") : null;
+                Vector3 vincentAt = figure != null ? figure.position : Vector3.zero;
+                int sips0 = coffee.Cup.Sips;
+                R.selectInput.QueueManualState(true, 1f);   // the grip, held from here on: nothing else is done
+                yield return Settle(0.25f, 10);
+                bool took = cupGrab != null && cupGrab.isSelected && cupGrab.interactorsSelecting.Contains(R);
+                Check(took && coffee.Cup.Held, $"[rigScale {F(m)}] CUP: TAKEN BY THE RIGHT CONTROLLER'S NEAR GRAB (XRI, TrackedPoseDriver on): held {coffee.Cup.Held}, by the right {took}");
+                double dspTake = AudioSettings.dspTime; float realTake = Time.realtimeSinceStartup;
+                until = Time.realtimeSinceStartup + 10f;
+                while (!flow.CardOpen && Time.realtimeSinceStartup < until) yield return null;
+                float moved = figure != null ? Vector3.Distance(figure.position, vincentAt) : -1f;
+                Check(flow.CardOpen && coffee.Cup.Held && coffee.Cup.Sips == sips0 && coffee.AskedAtTable && coffee.Now == CT_CoffeeStep.AtTable && moved >= 0f && moved < 0.1f * m,
+                    $"[rigScale {F(m)}] CUP: THE CARD OPENS ON TAKING IT, NOTHING ELSE DONE (no sip: {coffee.Cup.Sips - sips0} sips; still held {coffee.Cup.Held}; no Finish press): card open {flow.CardOpen} after {F((float)(AudioSettings.dspTime - dspTake))} s audio clock, he asked at the table (asked {coffee.AskedAtTable}, {coffee.Now}, his last line \"{coffee.LastLine}\", Vincent moved {F(moved)} m)");
+                if (!flow.CardOpen) yield break;
+            }
+            else
+            {
             bool viaFallback = false;
             {
                 var sideAt = plate.position + side * 1.0f * m; sideAt.y = cafe.PainterPose.position.y + 1.6f * m;
@@ -519,7 +566,7 @@ namespace InnerFrame.CafeTerrace
             SetHand(R, HandRest(R), eye.rotation);
             var standIn = StandInPanel(eye.position + (-EyeRight * 0.4f + EyeAhead * 0.9f - Vector3.up * 0.2f) * m);
             yield return Aim(L, HandRest(L), standIn.TransformPoint(standIn.rect.center));
-            float until = Time.realtimeSinceStartup + 120f;
+            until = Time.realtimeSinceStartup + 120f;
             while ((talker.IsBusy || SceneFader.IsFading || PlayerMenu.BlocksSceneInput) && Time.realtimeSinceStartup < until) yield return null;
             yield return Settle(0.5f, 10);
             bool resting = VG_PanelInteraction.ConsumingInput && PlayerMenu.MenuOpen && !PlayerMenu.BlocksSceneInput;
@@ -543,21 +590,29 @@ namespace InnerFrame.CafeTerrace
                 if (!flow.CardOpen) yield break;
             }
             Destroy(standIn.root.gameObject);
+            }
             var card = flow.card;
             yield return Settle(0.4f, 10);
             // the idle ray on the card's own panel (its title), the right ray presses Follow Vincent
             var follow = card.Buttons[0];
+            Check(follow.name == CT_ExitTrigger.GoOn && follow.name.Contains("The Starry Night"),
+                $"[rigScale {F(m)}] THE CARD'S BUTTON NAMES THE STARRY NIGHT (\"{follow.name}\")");
             var panel = card.Follow.DisplayCanvas.GetComponentsInChildren<VG_PanelInteraction>(true).FirstOrDefault(p => p.isActiveAndEnabled);
-            if (panel != null) yield return Aim(L, HandRest(L), panel.transform.position);
+            var presser = CT_ChainPlayCheck.Cup ? L : R;   // -ctCup: the right hand holds the cup
+            if (panel != null && !CT_ChainPlayCheck.Cup) yield return Aim(L, HandRest(L), panel.transform.position);
             double dsp0 = AudioSettings.dspTime; float game0 = Time.time, real0 = Time.realtimeSinceStartup;
-            yield return PressUI(R, follow);
+            yield return PressUI(presser, follow);
             until = Time.realtimeSinceStartup + 5f;
             while (flow.Now != VG_ExitFlow.Beat.Walking && flow.Now != VG_ExitFlow.Beat.Gold && Time.realtimeSinceStartup < until) yield return null;
             Check(flow.Now == VG_ExitFlow.Beat.Walking || flow.Now == VG_ExitFlow.Beat.Gold,
-                $"[rigScale {F(m)}] L7: FOLLOW VINCENT pressed with the right ray, the left ray on the card: he sets off (Flow {flow.Now})");
+                $"[rigScale {F(m)}] L7: FOLLOW VINCENT pressed with the {(CT_ChainPlayCheck.Cup ? "left ray, the right hand holding the cup" : "right ray, the left ray on the card")}: he sets off (Flow {flow.Now})");
             if (flow.Now != VG_ExitFlow.Beat.Walking && flow.Now != VG_ExitFlow.Beat.Gold) yield break;
             dsp0 = AudioSettings.dspTime; game0 = Time.time; real0 = Time.realtimeSinceStartup;
-            // the visitor walks 1.2 player m behind him, looking at him
+            // the visitor: 1.2 player m behind him, looking at him; or (-ctStill) where they pressed; or (-ctLag) 8 player m behind
+            string after = CT_ChainPlayCheck.After;
+            float behind = after == "lag" ? 8f : 1.2f;
+            Pose still = eye;
+            Info($"[rigScale {F(m)}] after the choice the visitor: {after}");
             double dspGold = -1; float gameGold = -1f, realGold = -1f;
             until = Time.realtimeSinceStartup + 300f;
             var body = exit.Lead.body;
@@ -566,8 +621,9 @@ namespace InnerFrame.CafeTerrace
                 if (body != null && flow != null)
                 {
                     var back = Flat(-body.forward).normalized; if (back.sqrMagnitude < 0.5f) back = side;
-                    var e = body.position + back * 1.2f * m; e.y = body.position.y + 1.6f * m;
-                    SetEye(e, body.position + Vector3.up * 1.2f * m);
+                    var e = body.position + back * behind * m; e.y = body.position.y + 1.6f * m;
+                    if (after == "still") SetEye(still.position, body.position + Vector3.up * 1.2f * m);   // turns to watch him, does not move
+                    else SetEye(e, body.position + Vector3.up * 1.2f * m);
                     SetHand(R, HandRest(R), eye.rotation); SetHand(L, HandRest(L), eye.rotation);
                     if (dspGold < 0 && flow.Now == VG_ExitFlow.Beat.Gold) { dspGold = AudioSettings.dspTime; gameGold = Time.time; realGold = Time.realtimeSinceStartup; }
                 }
@@ -575,7 +631,9 @@ namespace InnerFrame.CafeTerrace
             }
             double dspEnd = AudioSettings.dspTime; float gameEnd = Time.time, realEnd = Time.realtimeSinceStartup;
             bool loaded = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "StarryNight";
-            Check(loaded, $"[rigScale {F(m)}] L7: AND THE STARRY NIGHT LOADS (active scene {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name})");
+            Check(loaded, $"[rigScale {F(m)}] L7: AND THE STARRY NIGHT LOADS (active scene {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name}; visitor {after})");
+            Check(realGold >= 0f && Mathf.Abs(realGold - real0 - CT_ExitTrigger.GoldSeconds) <= 1f,
+                $"[rigScale {F(m)}] THE GOLD AT {F(CT_ExitTrigger.GoldSeconds, 0)} S OF WALL CLOCK FROM THE CHOICE, the visitor {after}: real {F(realGold - real0)} s, audio clock {F((float)(dspGold - dsp0))} s (±1 s)");
             Info($"[rigScale {F(m)}] L7 WALK, Follow -> gold: audio clock {F((float)(dspGold - dsp0))} s, game {F(gameGold - game0)} s, real {F(realGold - real0)} s; " +
                  $"Follow -> StarryNight active: audio clock {F((float)(dspEnd - dsp0))} s, game {F(gameEnd - game0)} s, real {F(realEnd - real0)} s");
         }

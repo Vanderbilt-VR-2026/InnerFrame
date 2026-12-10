@@ -10,6 +10,10 @@ namespace InnerFrame.CafeTerrace
     public class CT_ExitTrigger : MonoBehaviour
     {
         public static event Action<CT_ExitTrigger> Reached;
+        /// <summary>The card's first answer: what the visitor agrees to, named (was VG_ExitFlow.Follow, "Follow Vincent").</summary>
+        public const string GoOn = "Follow Vincent to The Starry Night"; // PLACEHOLDER (Serena's words)
+        /// <summary>Wall-clock seconds from the visitor's choice to the gold. Nothing pauses, resets or extends it.</summary>
+        public const float GoldSeconds = 10f;
         public VG_ExitFlow Flow { get; private set; }
         public VG_Lead Lead { get; private set; }
         public Button FinishButton { get; private set; }
@@ -20,6 +24,9 @@ namespace InnerFrame.CafeTerrace
         Transform figure;
         Animator animator;
         bool guided, finished, reached;
+        float goAt = -1f;   // Time.realtimeSinceStartup when the visitor chose to go (Flow.SetOff, from Flow.Pick)
+        /// <summary>GoldSeconds of wall clock have passed since the visitor chose to go.</summary>
+        public bool GoldDue => goAt >= 0f && Time.realtimeSinceStartup - goAt >= GoldSeconds;
 
         void Start()
         {
@@ -49,10 +56,16 @@ namespace InnerFrame.CafeTerrace
             Flow.goldAfter = 10f;   // seconds of walking, or the far end of this walk, whichever is first (was the far end only: about 22 s)
             // He leads the visitor who chose Follow, as in the Bedroom and Starry Night: at their pace, waiting when they
             // fall behind. Set as the flow sets off, not in MakeLead: the room's shared walk (StepRoomWalk) has no follower.
-            Flow.SetOff = () => { Lead.Visitor = () => Flow.View != null ? Flow.View : (Camera.main != null ? Camera.main.transform : null); SetOff(); };
-            Flow.CanContinueWalk = () => Lead == null || Lead.CanContinueWithVisitor();
+            // THE GOLD DOES NOT WAIT FOR HIM (2026-12-10): GoldSeconds of wall clock from the choice, then the gold, then the
+            // next painting. Was: Walk true at the street's end, or goldAfter seconds of the flow's walking clock, which stops
+            // while he waits for a visitor who lags (CanContinueWalk) or the menu is open (MenuOpen): standing still, it never came.
+            // He still walks, waits and talks as before; once the time is up neither of those can hold the gold back.
+            Flow.SetOff = () => { goAt = Time.realtimeSinceStartup; Lead.Visitor = () => Flow.View != null ? Flow.View : (Camera.main != null ? Camera.main.transform : null); SetOff(); };
+            Flow.CanContinueWalk = () => GoldDue || Lead == null || Lead.CanContinueWithVisitor();
+            var menuOpen = Flow.MenuOpen;
+            Flow.MenuOpen = () => !(Flow.Now == VG_ExitFlow.Beat.Walking && GoldDue) && menuOpen();
             Flow.Offers = () => true;   // only once the visitor asks, at the finish plate or by joining him down the street
-            Flow.Walk = dt => { StepLead(dt); return Lead.State == VG_LeadState.Arrived; };
+            Flow.Walk = dt => { StepLead(dt); return GoldDue; };
             Flow.Stop = () => Lead.Hold();
             Flow.Focus = () => Lead != null ? Lead.body.position + Vector3.up * 1.25f : (Vector3?)null;
             Flow.ShowVincent = shown => Lead.body.gameObject.SetActive(shown);
@@ -137,6 +150,20 @@ namespace InnerFrame.CafeTerrace
             finishPlate.gameObject.SetActive(false);
         }
 
+        /// <summary>
+        /// The second way to the card, beside the Finish plate (which stays): the visitor has taken Vincent's cup at the table
+        /// (CT_Coffee). He asks there; the card opens at once. An explicit action of the visitor's, never coming near. His talker
+        /// stays on: he is saying his question as the card opens. False when the visit is already finished or not ready.
+        /// </summary>
+        public bool OfferWayOn()
+        {
+            if (Flow == null || finished) return false;
+            finished = true;
+            finishPlate.gameObject.SetActive(false);
+            Debug.Log($"[CT] way on offered at the table (next {Flow.next ?? "none"})");
+            return true;
+        }
+
         bool OpenChoice()
         {
             var ui = talker != null ? talker.GetComponentInChildren<VG_DialogueUI>(true) : null;
@@ -150,7 +177,7 @@ namespace InnerFrame.CafeTerrace
             if (ui.SpeakerAnchor == null && speakerFigure != null)
                 ui.BindVincent(speakerFigure, speakerFigure, 1.99f);
             bool onward = guided || joined;
-            string[] answers = onward ? new[] { VG_ExitFlow.Follow, VG_ExitFlow.Back } : new[] { VG_ExitFlow.Back };
+            string[] answers = onward ? new[] { GoOn, VG_ExitFlow.Back } : new[] { VG_ExitFlow.Back };
             Flow.card = VG_ChoiceCard.Make(cafe.transform, ui, "Vincent",
                 onward ? "Shall we walk a little farther into the night?" : "Ready to return to the Gallery?", answers);
             Flow.card.Picked += answer =>
@@ -170,6 +197,14 @@ namespace InnerFrame.CafeTerrace
                 var idle = talker.GetComponent<VincentAlive>();
                 if (idle != null) idle.enabled = false;
                 Lead.body.localScale = Vector3.one;
+            }
+            // asked at the coffee table (CT_Coffee.AskedAtTable): his way starts from the table, not back by his easel (path[0])
+            var coffee = FindAnyObjectByType<CT_Coffee>();
+            if (coffee != null && coffee.AskedAtTable && Lead.path != null && Lead.path.Length > 1 && Lead.State == VG_LeadState.Idle)
+            {
+                var rest = new Vector3[Lead.path.Length - 1];
+                Array.Copy(Lead.path, 1, rest, 0, rest.Length);
+                Lead.path = rest;
             }
             Lead.Begin();
         }

@@ -198,6 +198,10 @@ namespace InnerFrame.CafeTerrace
             Check(grab.isSelected && grab.interactorsSelecting.Contains(nearFar) && cup.Held && cup.CollidersAreTriggers && cup.GetComponentsInChildren<Collider>(true).All(c => c.isTrigger),
                 "PICKED UP through XRI (SelectEnter by the Right Near-Far Interactor): in the hand, its collider a trigger (GravityProvider cannot stand the player on it)");
             if (!grab.isSelected) yield break;
+            // 2026-12-10 (fix/cafe-way-on): taking the cup is the drink. He asks at the table, and the card opens at once
+            yield return new Until { c = () => exit.Flow.CardOpen, s = 3f };
+            Check(exit.Flow.CardOpen && coffee.AskedAtTable && coffee.Now == CT_CoffeeStep.AtTable && coffee.LastLine == CT_Coffee.LineBack && cup.Sips == 0 && cup.Held,
+                $"TAKING THE CUP IS THE DRINK: the card opens at once (no sip, still in the hand, no Finish press), and he asks at the table ({exit.Flow.Now}; {coffee.Now}; \"{coffee.LastLine}\")");
             Vector3 before = cup.transform.position;
             handPos += facing * new Vector3(0f, 0.2f, -0.15f) * m;
             yield return 0.3f;
@@ -240,16 +244,18 @@ namespace InnerFrame.CafeTerrace
             yield return new Until { c = () => talker == null || !talker.IsBusy, s = LineLimit };
             var flow = exit.Flow;
             bool cardBefore = flow.CardOpen;
-            exit.FinishButton.onClick.Invoke();
+            exit.FinishButton.onClick.Invoke();   // the plate is put away when the card opens at the table; a press changes nothing
             yield return 1f;
             Check(coffee.FinishPressed, $"Finish pressed (her plate's button): her visit is finished (talker busy then: {(talker != null && talker.IsBusy)})");
-            bool cardEver = false;
-            for (int k = 0; k < 120; k++) { cardEver |= flow.CardOpen || (flow.card != null && flow.card.Shown); yield return 1; }
+            bool cardAll = true;
+            for (int k = 0; k < 120; k++) { cardAll &= flow.CardOpen; yield return 1; }
             var ui = quest.UI;
-            Check(!cardBefore && !cardEver && flow.Now == VG_ExitFlow.Beat.Waiting,
-                $"FINISH WITH THE CUP IN HAND: her card does not open in 2 s ({flow.Now}, card {(flow.card != null ? (flow.card.Shown ? "shown" : "hidden") : "not made")})");
-            Check(coffee.FinishWait == CT_FinishWait.CupInHand && quest.Hint == CT_FrameHint.FinishWaits && ui != null && ui.HintVisible && ui.HintTitle == CT_FrameQuest.TitleCupFirst,
-                $"and it is not silent: the hint plate says \"{(ui != null ? ui.HintTitle : null)}\" / \"{(ui != null ? ui.HintLine : null)}\"");
+            // 2026-12-10: was "FINISH WITH THE CUP IN HAND: her card does not open in 2 s" (Waiting)
+            Check(cardBefore && cardAll && flow.Now == VG_ExitFlow.Beat.Choosing,
+                $"THE CUP IN HAND HOLDS NOTHING: the card stays open for 2 s ({flow.Now}, card {(flow.card != null ? (flow.card.Shown ? "shown" : "hidden") : "not made")})");
+            // 2026-12-10: was "and it is not silent: the hint plate says \"Put the cup down first\"" (FinishWait CupInHand)
+            Check(coffee.FinishWait == CT_FinishWait.None && quest.Hint != CT_FrameHint.FinishWaits && (ui == null || ui.HintTitle != CT_FrameQuest.TitleCupFirst),
+                $"and nothing asks to put the cup down: FinishWait {coffee.FinishWait}, the hint plate \"{(ui != null ? ui.HintTitle : null)}\" / \"{(ui != null ? ui.HintLine : null)}\"");
 
             // ---- let go: settled in LateUpdate, back to the table; then her card ----
             {
@@ -272,14 +278,10 @@ namespace InnerFrame.CafeTerrace
                     "BACK ON THE TABLE, solid again (XRI's near grab can find it), with a set-down sound");
                 driveLeft = false;
             }
-            bool cardWhileAway = false; CT_FinishWait waitWhileAway = coffee.FinishWait;
-            string titleAway = ui != null ? ui.HintTitle : null;
-            yield return new Until { c = () => { cardWhileAway |= coffee.VincentAway && flow.CardOpen; return !coffee.VincentAway; }, s = LineLimit };
-            Check(!cardWhileAway && (waitWhileAway != CT_FinishWait.VincentComing || titleAway == CT_FrameQuest.TitleVincentComing),
-                $"while Vincent walks back the card stays closed ({(waitWhileAway == CT_FinishWait.VincentComing ? $"the plate: \"{titleAway}\"" : $"he was back by then: {coffee.Now}")})");
-            yield return new Until { c = () => flow.CardOpen, s = 30f };
-            Check(coffee.Now == CT_CoffeeStep.Home && flow.CardOpen && coffee.FinishWait == CT_FinishWait.None,
-                $"HE IS BACK AND THE CUP IS DOWN: her card opens ({flow.Now}); the plate no longer says to wait ({quest.Hint})");
+            // 2026-12-10: was "while Vincent walks back the card stays closed", then "HE IS BACK AND THE CUP IS DOWN: her card opens" (Home)
+            yield return 2f;
+            Check(coffee.Now == CT_CoffeeStep.AtTable && flow.CardOpen && coffee.FinishWait == CT_FinishWait.None,
+                $"HE STAYS AT THE TABLE, NO WALK BACK: the card open there with the cup down ({coffee.Now}, {flow.Now}; {quest.Hint})");
 
             // ---- the card open, the cup taken again: hidden while in a hand ----
             if (flow.CardOpen)
@@ -287,11 +289,12 @@ namespace InnerFrame.CafeTerrace
                 driveHand = true;
                 foreach (var y in Take()) yield return y;
                 yield return 3;
-                Check(cup.Held && flow.card != null && !flow.card.Shown && !flow.CardOpen,
-                    $"THE CARD OPEN, THE CUP TAKEN AGAIN: the card hides while it is in a hand (held {cup.Held}, card shown {(flow.card != null && flow.card.Shown)})");
+                // 2026-12-10: was "the card hides while it is in a hand"
+                Check(cup.Held && flow.card != null && flow.card.Shown && flow.CardOpen,
+                    $"THE CARD OPEN, THE CUP TAKEN AGAIN: the card stays shown with it in a hand (held {cup.Held}, card shown {(flow.card != null && flow.card.Shown)})");
                 foreach (var y in Release()) yield return y;
                 yield return new Until { c = () => flow.CardOpen, s = 3f };
-                Check(!cup.Held && flow.CardOpen, $"let go, the card is back ({flow.Now})");
+                Check(!cup.Held && flow.CardOpen, $"let go, the card is still open ({flow.Now})");   // 2026-12-10: was "the card is back"
             }
 
             Info($"taken {takesByPress} time(s) by XRI on the grip press itself and {takesBySelect} by SelectEnter; let go {releasesByPress} by the grip release itself and {releasesBySelect} by SelectExit");

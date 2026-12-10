@@ -123,13 +123,19 @@ public class NetworkSession : MonoBehaviour
         else
             Debug.LogWarning($"[NetworkSession] {sceneName} is not in Build Settings, so its shared objects won't sync.");
 
+        // By default Fusion despawns every spawned object, our avatar too, when it takes over the open scene. A player who
+        // joins can get the room's scene only after their avatar has spawned, and would lose it for everyone, with all
+        // that's shared through it. Nothing needs that clean-up here: we leave the room before we change scene.
+        var sceneManager = go.AddComponent<NetworkSceneManagerDefault>();
+        sceneManager.DestroySpawnedPrefabsOnSceneUnload = false;
+
         var start = runner.StartGame(new StartGameArgs
         {
             GameMode = GameMode.Shared,
             SessionName = RoomPrefix + sceneName,
             PlayerCount = MaxPlayers,
             Scene = sceneInfo,
-            SceneManager = go.AddComponent<NetworkSceneManagerDefault>(),
+            SceneManager = sceneManager,
         });
         while (!start.IsCompleted) yield return null;
 

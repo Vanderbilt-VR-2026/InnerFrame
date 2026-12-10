@@ -21,7 +21,9 @@ namespace InnerFrame.CafeTerrace
     /// is 0 only if all passed. A SKIP line is something that could not be tested here: not a pass.
     /// Menu: Tools > InnerFrame > Cafe Terrace > Run all checks. Batch:
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_Checks.RunAll [-ctLogDir &lt;dir&gt;]
-    /// Logs: Logs/CT_checks/ (or -ctLogDir). There is no Play-mode check yet: the summary says so.
+    /// Logs: Logs/CT_checks/ (or -ctLogDir). Nothing here enters Play mode, and the summary says so: the frame in Play mode,
+    /// through XRI's own interactor, is CT_FramePlayCheck, a batch run of its own (it quits the editor):
+    ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.CT_FramePlayCheck.RunBatch [-ctLogDir &lt;dir&gt;]
     /// </summary>
     public static class CT_Checks
     {
@@ -56,7 +58,7 @@ namespace InnerFrame.CafeTerrace
                 string path = Path.Combine(dir, file);
                 if (File.Exists(path)) skips.AddRange(File.ReadLines(path).Where(l => l.StartsWith("SKIP")).Select(l => $"{file}: {l.Substring(4).Trim()}"));
             }
-            skips.Add("Play mode: nothing here enters Play mode, so the frame adding itself when the scene loads, the grab and the trigger are not exercised");
+            skips.Add("Play mode: nothing here enters Play mode, so the trigger and the Café's other Play-mode paths are not exercised; the frame's grab, let-go, A and refused let-go through XRI are CT_FramePlayCheck.RunBatch, a separate batch run");
             foreach (var sk in skips) lines.Add($"[CT Checks] SKIP (not a pass): {sk}");
             lines.Add($"[CT Checks] {(failed ? "FAIL: at least one check failed" : $"PASS: every check that ran passed; {skips.Count} skipped (not a pass, listed above)")}");
             foreach (var l in lines) Debug.Log(l);
@@ -77,8 +79,9 @@ namespace InnerFrame.CafeTerrace
     /// the scene at the layout's own scale and at the one it had before #237 (rigScale 0.8). Edit mode only.</summary>
     public static class CT_FrameCheck
     {
-        /// <summary>The only branch on which "no shared file modified" is asked: the one that must not touch them.</summary>
-        public const string Branch = "feat/cafe-perspective-frame";
+        /// <summary>The branches on which "no shared file modified" is asked: the ones that must not touch them (the
+        /// frame's own, and the let-go fix after it was merged).</summary>
+        public static readonly string[] Branches = { "feat/cafe-perspective-frame", "fix/cafe-frame-letgo-plants" };
         static readonly string[] Shared = { "CT_Layout.asset", "CT_Bootstrap.cs", "CT_ExitTrigger.cs", "CafeTerrace.unity" };
         const float Mm = 0.001f;
 
@@ -124,30 +127,45 @@ namespace InnerFrame.CafeTerrace
             Check(SpeechToProxy.ButtonKey == "B", $"asking Vincent is still on B: \"Hold {SpeechToProxy.ButtonKey} to ask Vincent\"");
             Check(CT_FrameQuest.LineHoldToLook.Contains("trigger") && CT_FrameQuest.LinePlantOrPutDown.Contains("{A}") && !CT_FrameQuest.LinePlantOrPutDown.Contains("{B}"),
                 $"the hints name the inputs: \"{CT_FrameQuest.LineHoldToLook}\", \"{CT_FrameQuest.LinePlantOrPutDown}\"");
-            var lines = new[] { CT_FrameHint.ReadyToLook, CT_FrameHint.Looking, CT_FrameHint.Looked, CT_FrameHint.PlantedRight }.Select(CT_FrameQuest.TextFor).ToList();
+            // the let-go fix (2026-12-09): letting go plants the frame, so the hints lead with it and keep A second, and
+            // the first hint in a hand (A) already names the plant, not only C after a look
+            string c = CT_FrameQuest.LinePlantOrPutDown, a = CT_FrameQuest.TextFor(CT_FrameHint.ReadyToLook).line;
+            Check(c.StartsWith("Let go") && c.IndexOf("{A}", StringComparison.Ordinal) > 0 && !c.Contains("put it down"),
+                $"C leads with letting go and names A second, and no longer calls the let-go \"put it down\": \"{c}\"");
+            Check(a == CT_FrameQuest.LineLookOrPlant && a.Contains("trigger") && a.IndexOf("let go", StringComparison.Ordinal) < a.IndexOf("{A}", StringComparison.Ordinal) && a.IndexOf("let go", StringComparison.Ordinal) > 0,
+                $"A, the first hint in a hand, names the trigger, then letting go, then A: \"{a}\"");
+            // the plate splits a line at its one button and rebuilds it with a space either side: none may sit at an end
+            var withKey = new[] { c, a }.Where(t => t.Contains("{")).ToList();
+            Check(withKey.All(t => { int o = t.IndexOf('{'), e = t.IndexOf('}'); return o > 0 && e < t.Length - 1 && t[o - 1] == ' ' && t[e + 1] == ' '; }),
+                $"each button sits inside its line, a space either side: {string.Join(" | ", withKey)}");
+            var lines = new[] { CT_FrameHint.ReadyToLook, CT_FrameHint.Looking, CT_FrameHint.Looked, CT_FrameHint.PlantedRight, CT_FrameHint.PlantedWrong, CT_FrameHint.Refused }.Select(CT_FrameQuest.TextFor).ToList();
             Check(lines.All(t => !string.IsNullOrEmpty(t.title) && !string.IsNullOrEmpty(t.line) && !t.title.Contains('\n') && !t.line.Contains('\n')
                                  && t.line.Count(ch => ch == '{') <= 1),
                 "every hint is one title and one line, never more rows (and at most one button in a circle)");
         }
 
-        /// <summary>The hint texts before commit 13, but D, which gains the way on (Charlyne's Finish plate) after its own line.</summary>
+        /// <summary>The hint texts before commit 13, but D, which gains the way on (Charlyne's Finish plate) after its own
+        /// line; and since the let-go fix (2026-12-09) A, which names the plant too (LineLookOrPlant, was LineHoldToLook
+        /// alone), C, whose text now leads with letting go (the same constant, new words), and F, new: a refused let-go
+        /// says E's words.</summary>
         static readonly Dictionary<CT_FrameHint, (string, string)> HintTexts = new Dictionary<CT_FrameHint, (string, string)>
         {
             [CT_FrameHint.None] = (null, null),
-            [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineHoldToLook),
+            [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineHoldToLook + " · let go or press {A} to plant it"),
             [CT_FrameHint.Looking] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineRelease),
             [CT_FrameHint.Looked] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LinePlantOrPutDown),
             [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitlePlanted, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
             [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
+            [CT_FrameHint.Refused] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
         };
 
-        /// <summary>Commit 13: the way on is in state D only, and no other state changed.</summary>
+        /// <summary>Commit 13: the way on is in state D only, and no other state changed (but for the let-go fix's A, C and F).</summary>
         static void HintMoveOn()
         {
             var all = (CT_FrameHint[])Enum.GetValues(typeof(CT_FrameHint));
             var changed = all.Where(h => !HintTexts.ContainsKey(h) || CT_FrameQuest.TextFor(h) != HintTexts[h]).ToArray();
             Check(all.Length == HintTexts.Count && changed.Length == 0,
-                $"NO OTHER STATE CHANGED: A, B, C, E and none as before; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
+                $"NO OTHER STATE CHANGED: B, E and none as before, A, C and F as the let-go fix made them; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
                 (changed.Length > 0 ? $" (differs: {string.Join(", ", changed)})" : ""));
             bool Has(CT_FrameHint h) { var (t, l) = CT_FrameQuest.TextFor(h); return (t != null && t.Contains(CT_FrameQuest.LineMoveOn)) || (l != null && l.Contains(CT_FrameQuest.LineMoveOn)); }
             var with = all.Where(Has).ToArray();
@@ -169,6 +187,8 @@ namespace InnerFrame.CafeTerrace
                 SharedFiles();
                 InScene(null, null);          // the layout as it is (rigScale 1 / worldScale 1.125 since #237)
                 InScene(0.8f, 0.9f);          // the scale it had before #237: nothing may be baked
+                PlantedHeading(null, null);
+                PlantedHeading(0.8f, 0.9f);
                 ParchmentPrefab();
                 ParchmentInScene(null, null);
                 ParchmentInScene(0.8f, 0.9f);
@@ -253,7 +273,7 @@ namespace InnerFrame.CafeTerrace
         {
             string branch = Git("rev-parse --abbrev-ref HEAD");
             if (branch == null) { Skip("no shared file modified: git did not run here"); return; }
-            if (branch != Branch) { Skip($"no shared file modified: asked only on {Branch}; this is {branch}"); return; }
+            if (!Branches.Contains(branch)) { Skip($"no shared file modified: asked only on {string.Join(", ", Branches)}; this is {branch}"); return; }
             string against = Git("merge-base origin/main HEAD");
             if (against == null) { Skip("no shared file modified: no origin/main to compare with"); return; }
             string changed = Git("-c core.quotepath=false diff --name-only " + against), untracked = Git("-c core.quotepath=false ls-files --others --exclude-standard");
@@ -282,6 +302,72 @@ namespace InnerFrame.CafeTerrace
             typeof(CT_Bootstrap).GetMethod("MeetVincent", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(cafe, null);
             Physics.SyncTransforms();
             return cafe;
+        }
+
+        /// <summary>
+        /// The heading the frame STANDS at once planted, by both ways of planting (A, and letting go of the grip), held at
+        /// five headings either side of his on his spot, at both scales. PlantedCorrect scores the heading the frame was
+        /// HELD at a moment before the plant (CT_PerspectiveFrame.OnPlanted: Found decides), not the one it then stands at,
+        /// so no other row here would see a frame planted at another heading: in run 2026-12-09-cafe-frame-orientation a
+        /// mutant that planted every frame at its rest's heading (107.5 degrees) still scored right at -10, 0 and +10.
+        /// Hence three rows per heading: A keeps the held heading; letting go keeps it too and is scored as A is; and a
+        /// plant scored right stands within foundYawDegrees (+ leaveYawMargin) of his heading.
+        /// </summary>
+        static void PlantedHeading(float? rigScale, float? worldScale)
+        {
+            var cafe = OpenCafe(rigScale, worldScale);
+            if (cafe == null) return;
+            float m = cafe.layout.rigScale;
+            string at = $"[rigScale {m}, worldScale {cafe.layout.worldScale}] PLANTED HEADING: ";
+            var boot = new GameObject(nameof(CT_FrameBootstrap)).AddComponent<CT_FrameBootstrap>();
+            var carry = boot.Spawn(cafe);
+            Check(carry != null && boot.Window != null, at + "the bootstrap stands the frame");
+            if (carry == null || boot.Window == null) return;
+            var w = boot.Window; w.AutoStep = false;
+            if (boot.Quest != null) boot.Quest.AutoStep = false;
+            var head = new GameObject("CT_CheckHead").transform; w.Head = head;
+            Quaternion heading = cafe.PainterPose.rotation;
+            float hisYaw = heading.eulerAngles.y, tolerance = w.foundYawDegrees + w.leaveYawMargin;
+            head.SetPositionAndRotation(cafe.PainterPose.position + Vector3.up * 1.6f * m, heading);
+            // in a hand on his spot, turned `turned` from his heading (tilted as a hand holds it), a moment for Found
+            void HoldTurned(float turned)
+            {
+                carry.transform.SetPositionAndRotation(head.position + heading * Quaternion.Euler(0f, turned, 0f) * new Vector3(0f, -0.1f, 0.45f) * m, heading * Quaternion.Euler(10f, turned, 4f));
+                for (int k = 0; k < 30; k++) w.Step(1f / 60f);
+            }
+            float Yaw() => CT_FrameCarry.Yaw(carry.transform.forward, 0f);
+            float OffHis() => Mathf.Abs(Mathf.DeltaAngle(Yaw(), hisYaw));
+            int scoredRight = 0, plants = 0;
+            foreach (float turned in new[] { -30f, -10f, 0f, 10f, 30f })
+            {
+                string held = $"held {turned:+0;-0;0} degrees from his heading on his spot";
+                // A
+                carry.Take(); HoldTurned(turned);
+                float before = Yaw();
+                bool planted = carry.TryPlant();
+                float after = Yaw(), offA = OffHis(); bool rightA = planted && w.PlantedCorrect;
+                Check(planted && Mathf.Abs(Mathf.DeltaAngle(before, after)) < 1f,
+                    at + $"{held}, planted with A: it stands at the held heading within 1 degree (held {before:F2}, stands {after:F2}, diff {Mathf.DeltaAngle(before, after):F2})");
+                if (planted) { plants++; if (rightA) scoredRight++; }
+                Check(!rightA || offA <= tolerance,
+                    at + $"{held}, planted with A and scored {(rightA ? "right" : "wrong")}: a plant scored right stands within {tolerance} degrees of his heading ({offA:F2} off)");
+                // the grip let go instead, from the same hold
+                carry.Take(); HoldTurned(turned);
+                before = Yaw();
+                carry.LetGo();
+                for (int k = 0; k < 90; k++) carry.Step(1f / 60f);   // longer than a glide back to its rest (returnSeconds)
+                after = Yaw();
+                float offLetGo = OffHis(); bool rightLetGo = carry.Planted && w.PlantedCorrect;
+                Check(carry.Planted && !carry.Returning && Mathf.Abs(Mathf.DeltaAngle(before, after)) < 1f,
+                    at + $"{held}, the grip let go: it stands where it was let go, at the held heading within 1 degree (held {before:F2}, stands {after:F2}, diff {Mathf.DeltaAngle(before, after):F2}; planted {carry.Planted}, at rest {carry.AtRest})");
+                Check(carry.Planted && rightLetGo == rightA,
+                    at + $"{held}, the grip let go: scored as A is from the same hold ({(rightLetGo ? "right" : "wrong")}; A: {(rightA ? "right" : "wrong")})");
+                if (carry.Planted) { plants++; if (rightLetGo) scoredRight++; }
+                Check(!rightLetGo || offLetGo <= tolerance,
+                    at + $"{held}, let go and scored {(rightLetGo ? "right" : "wrong")}: a plant scored right stands within {tolerance} degrees of his heading ({offLetGo:F2} off)");
+            }
+            // the rows above mean something only if some plants were scored right and some wrong
+            Check(scoredRight > 0 && scoredRight < plants, at + $"the five headings give plants scored right and wrong: {scoredRight} right of {plants}");
         }
 
         static void InScene(float? rigScale, float? worldScale)
@@ -595,7 +681,7 @@ namespace InnerFrame.CafeTerrace
                     at + $"{what}: \"{st}\" / \"{sl}\" ({rows} rows, visible {ui.HintVisible})");
                 bool wayOn = (st != null && st.Contains(CT_FrameQuest.LineMoveOn)) || (sl != null && sl.Contains(CT_FrameQuest.LineMoveOn));
                 Check(wayOn == (kind == CT_FrameHint.PlantedRight) && (st, sl) == HintTexts[kind],
-                    at + $"{what}: as drawn, the way on (Charlyne's Finish plate) is {(wayOn ? "" : "not ")}on the plate (only in D), and the plate shows this state's text from before commit 13{(kind == CT_FrameHint.PlantedRight ? " plus the way on" : "")}");
+                    at + $"{what}: as drawn, the way on (Charlyne's Finish plate) is {(wayOn ? "" : "not ")}on the plate (only in D), and the plate shows this state's recorded text (HintTexts){(kind == CT_FrameHint.PlantedRight ? ", with the way on" : "")}");
                 ExpectAboveTheFrame(what.Split(':')[0]);
             }
             void ExpectNoHint(string what)
@@ -621,8 +707,47 @@ namespace InnerFrame.CafeTerrace
             ExpectHint(CT_FrameHint.Looked, "C. in a hand, looked through, the trigger let go");
             Press(); Tick(0.2f); Release();
             ExpectHint(CT_FrameHint.Looked, "C again after another look (not A, it has been looked through)");
+            // Until the let-go fix (2026-12-09) this row was "NOT IN A HAND (let go, going back to its rest), NOT PLANTED:
+            // no hint": letting go sent the frame back, by design. It now plants the frame where it is (here, away from
+            // his spot: planted wrong), so the hint is E. "No hint" is still asked: untaken (above), and once a refused
+            // let-go's F has run out (below)
             carry.LetGo();
-            ExpectNoHint("NOT IN A HAND (let go, going back to its rest), NOT PLANTED");
+            Check(carry.Planted && !carry.Returning && !w.PlantedCorrect, at + "LET GO in a hand away from his spot: it stands there, planted wrong, not on its way back");
+            ExpectHint(CT_FrameHint.PlantedWrong, "E. LET GO AWAY FROM HIS SPOT: planted wrong, not left blank");
+            // ---- F: a let-go where there is no ground within reach below the frame is refused; the frame goes back to
+            // its rest, and the plate says so (E's words) for refusedHintSeconds, never silently ----
+            carry.Take(); Hold(away, 0f);
+            int refused0 = carry.PlantsRefused, refusedEvents = 0;
+            carry.PlantRefused += CountRefusal;
+            void CountRefusal() => refusedEvents++;
+            Vector3 noGround = spot + Vector3.up * 12f * m;   // above the square: nothing within plantReach below the spikes
+            carry.transform.position = noGround;
+            bool fromA = carry.TryPlant();
+            Tick(0.5f);
+            Check(!fromA && carry.Held && carry.PlantsRefused == refused0 + 1 && refusedEvents == 1 && quest.Hint == CT_FrameHint.ReadyToLook && !quest.ShowingRefusal,
+                at + $"A where there is no ground within reach: refused (PlantRefused raised once), the frame stays in the hand and its hint stays A ({quest.Hint})");
+            carry.transform.position = noGround;
+            carry.LetGo();
+            Check(!carry.Planted && carry.Returning && carry.PlantsRefused == refused0 + 2 && refusedEvents == 2,
+                at + "LET GO where there is no ground within reach: refused (PlantRefused raised), the frame goes back to its rest");
+            for (int k = 0; k < 600 && carry.Returning; k++) carry.Step(1f / 60f);
+            Check(carry.AtRest && Vector3.Distance(carry.transform.position, carry.Rest.position) < 1e-4f, at + "and it is back at its rest");
+            Tick(0.5f);
+            var (refusedTitle, refusedLine, refusedRows) = OnPlate();
+            Check(quest.Hint == CT_FrameHint.Refused && ui.HintVisible && (refusedTitle, refusedLine) == (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain) && refusedRows == 2,
+                at + $"F. A REFUSED LET-GO IS NOT SILENT: \"{refusedTitle}\" / \"{refusedLine}\" ({refusedRows} rows; E's words, the same plate)");
+            Tick(quest.refusedHintSeconds);
+            ExpectNoHint($"F has run out after {quest.refusedHintSeconds} s, the frame at its rest");
+            carry.Take(); carry.transform.position = noGround; carry.LetGo();
+            for (int k = 0; k < 600 && carry.Returning; k++) carry.Step(1f / 60f);
+            Tick(0.5f);
+            bool showing = quest.Hint == CT_FrameHint.Refused;
+            carry.Take(); Hold(away, 0f);
+            Check(showing && quest.Hint == CT_FrameHint.ReadyToLook && !quest.ShowingRefusal, at + "F again after another refused let-go, and taking the frame ends it at once: A");
+            carry.PlantRefused -= CountRefusal;
+            Check(refusedEvents == 3, at + $"every refusal raised PlantRefused once: {refusedEvents} for 3");
+            carry.LetGo();
+            ExpectHint(CT_FrameHint.PlantedWrong, "let go away from his spot again: E");
             carry.Take(); Hold(away, 0f);
             ExpectHint(CT_FrameHint.ReadyToLook, "taken again: A again (the look counts since it was taken)");
             Press(); Hold(spot, 0f); Release(); Tick(0.1f);
@@ -662,7 +787,10 @@ namespace InnerFrame.CafeTerrace
                 for (int k = 1; k <= 120; k++) { Both(1f / 60f); if (his.HintVisible && hisGroup.alpha >= 0.99f) return k / 60f; }
                 return float.PositiveInfinity;
             }
-            Check(!carry.Held && !carry.Planted && his.HintVisible && !quest.VincentHintPutAway, at + "VINCENT'S HINT, the frame not in a hand: his hint shows");
+            // the let-go above (2026-12-09 on) leaves the frame standing where it was let go, away from his spot: not in a
+            // hand and nothing to look through. This row asked "!Planted" while a let-go sent it back; what it is about is
+            // the hand and the planted view, which is what KeepVincentsHint reads
+            Check(!carry.Held && !w.ViewingPlanted && his.HintVisible && !quest.VincentHintPutAway, at + "VINCENT'S HINT, the frame not in a hand (let go: it stands away from his spot): his hint shows");
             carry.Take(); Hold(away, 0f); Both(1f / 60f);
             Check(!his.HintVisible && his.HintDismissed && quest.VincentHintPutAway && ui.HintVisible && quest.Hint == CT_FrameHint.ReadyToLook,
                 at + "taken (A): his hint is put away; ours shows");
@@ -934,11 +1062,20 @@ namespace InnerFrame.CafeTerrace
             Check(carry.CollidersAreTriggers && fc.All(c => c.isTrigger) && !onIt && !float.IsNaN(floor),
                 at + $"HELD, THE FRAME'S COLLIDERS ARE TRIGGERS: its top bar under the chin, the cast passes it and finds the ground {floor:F2} player m down");
             Check(WouldIfSolid(fc), at + "and the same cast would stand the player on the frame were it solid: the pose is a real one");
-            // solid again where it stands, so the near grab finds it
+            // solid again where it stands, so the near grab finds it.
+            // Until the let-go fix (2026-12-09) the next two rows were "the frame let go: on its way back its colliders are
+            // still triggers" and "AT REST the frame is solid again: XRI's near grab finds it at its grip": a let-go always
+            // sent it back, by design. A let-go now plants it where it is, solid at once. The way back and its two rows are
+            // kept for the one let-go that still goes back: refused, with no ground within reach below the frame
+            carry.LetGo(); Physics.SyncTransforms();
+            Check(carry.Planted && !carry.Returning && !carry.CollidersAreTriggers && fc.All(c => !c.isTrigger) && Near(carry),
+                at + "LET GO, THE FRAME STANDS WHERE IT IS, solid at once: XRI's near grab finds it at its grip there");
+            carry.Take();
+            carry.transform.position = spot + Vector3.up * 12f * m;   // above the square: nothing within plantReach below its spikes
             carry.LetGo();
-            Check(carry.Returning && carry.CollidersAreTriggers, at + "the frame let go: on its way back its colliders are still triggers");
+            Check(!carry.Planted && carry.Returning && carry.CollidersAreTriggers, at + "let go where there is no ground within reach (refused): on its way back its colliders are still triggers");
             Settle(); Physics.SyncTransforms();
-            Check(carry.AtRest && !carry.CollidersAreTriggers && fc.All(c => !c.isTrigger) && Near(carry), at + "AT REST the frame is solid again: XRI's near grab finds it at its grip");
+            Check(carry.AtRest && !carry.CollidersAreTriggers && fc.All(c => !c.isTrigger) && Near(carry), at + "AT REST after a refused let-go the frame is solid again: XRI's near grab finds it at its grip");
             carry.Take(); Hold(spot, 0f);
             bool planted = carry.TryPlant(); Physics.SyncTransforms();
             Check(planted && !carry.CollidersAreTriggers && fc.All(c => !c.isTrigger) && Near(carry), at + "PLANTED the frame is solid: the near grab finds it to pull it out");
@@ -1134,12 +1271,17 @@ namespace InnerFrame.CafeTerrace
                 for (int k = 1; k <= 120; k++) { Both(1f / 60f); if (panel.HintVisible && group.alpha >= 0.99f) return k / 60f; }
                 return float.PositiveInfinity;
             }
+            // the frame out of the hand, away from his spot. Until the let-go fix (2026-12-09) this let it go wherever it was
+            // (on the spot, after the rows above) and it went back to its rest; a let-go there would now plant it right
+            // and in view, and his hint would rightly stay away (commit 10's rule). The row is about neither being in a
+            // hand, so the frame is let go away from his spot
             if (!carry.Held) carry.Take();
+            Hold(away, 0f);
             carry.LetGo(); Settle();
             if (p.Held) p.LetGo();
             Glide();
             Both(1f);
-            Check(!carry.Held && !p.Held && panel.HintVisible, at + "VINCENT'S HINT, neither in a hand: it shows");
+            Check(!carry.Held && !p.Held && !w.ViewingPlanted && panel.HintVisible, at + "VINCENT'S HINT, neither in a hand (the frame let go away from his spot): it shows");
             p.Take(); p.transform.SetPositionAndRotation(head.position + heading * new Vector3(-0.3f, -0.2f, 0.35f) * m, heading);
             float back = Back();
             Check(back <= 1f && !quest.VincentHintPutAway, at + $"THE PARCHMENT ALONE in a hand: his hint still shows ({back:F2} s), the rule is the frame's");

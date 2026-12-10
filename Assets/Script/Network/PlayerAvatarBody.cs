@@ -25,6 +25,14 @@ public class PlayerAvatarBody : MonoBehaviour
     const float GrowRate = 2f, SettleRate = 0.05f, StandingShare = 0.9f;   // per second, per second, share
     const float ScaleRate = 1.5f;     // per second, easing the body's size toward the estimate
     const float FloorSearch = 2.5f;   // metres below the eyes
+    const float EyesAboveNeck = 0.10f;   // metres at scale 1: the neck pivot the head turns and nods about
+    const float HandsTurnShare = 0.4f;   // how far the chest turns from the head's way toward the hands'
+    const float HeldReach = 0.3f;        // metres: a held object this near a hand is in that hand
+
+    const float ThingReach = 0.6f;       // metres: the same, for a thing that says this player holds it (IHeldThings)
+    NetworkGrabbable[] grabbables;
+    readonly System.Collections.Generic.List<Vector3> things = new System.Collections.Generic.List<Vector3>();
+    float nextHeldCheck, nextGrabbableScan;
 
     NetworkPlayer player;
     PlayerAvatarRig body;
@@ -105,8 +113,40 @@ public class PlayerAvatarBody : MonoBehaviour
         }
         float target = standingEyes > 0f ? Mathf.Clamp(standingEyes / body.eyeHeight, MinScale, MaxScale) : bodyScale;
         bodyScale = placed ? Mathf.Lerp(bodyScale, target, 1f - Mathf.Exp(-ScaleRate * dt)) : target;
-        Pose(body, player.head, ref bodyYaw, !placed, dt, bodyScale, floorY);
+        Pose(body, player.head, ref bodyYaw, !placed, dt, bodyScale, floorY, player.leftHand, player.rightHand);
         placed = true;
+        if (Time.unscaledTime >= nextHeldCheck) { nextHeldCheck = Time.unscaledTime + 0.25f; CheckHeld(); }
+    }
+
+    // A hand holding a shared object keeps to its controller while walking (the object follows the controller);
+    // the object is this player's (they hold its state authority) and Held, within reach of that hand; or one of the
+    // things their avatar's links say they hold (IHeldThings).
+    void CheckHeld()
+    {
+        bool left = false, right = false;
+        if (grabbables == null || Time.unscaledTime >= nextGrabbableScan)
+        {
+            grabbables = FindObjectsByType<NetworkGrabbable>(FindObjectsSortMode.None);
+            nextGrabbableScan = Time.unscaledTime + 3f;
+        }
+        foreach (var g in grabbables)
+        {
+            if (g == null || g.Object == null || !g.Object.IsValid || !g.Held || g.Object.StateAuthority != player.Object.StateAuthority) continue;
+            Near(g.transform.position, HeldReach, ref left, ref right);
+        }
+        things.Clear();
+        foreach (var t in player.GetComponents<IHeldThings>()) t.AddHeld(things);
+        foreach (var p in things) Near(p, ThingReach, ref left, ref right);
+        body.leftHolding = left; body.rightHolding = right;
+    }
+
+    // Which hand has the thing at p: the nearer one, within reach.
+    void Near(Vector3 p, float reach, ref bool left, ref bool right)
+    {
+        float dl = player.leftHand ? Vector3.Distance(p, player.leftHand.position) : float.MaxValue;
+        float dr = player.rightHand ? Vector3.Distance(p, player.rightHand.position) : float.MaxValue;
+        if (Mathf.Min(dl, dr) > reach) return;
+        if (dl < dr) left = true; else right = true;
     }
 
     /// <summary>
@@ -114,17 +154,31 @@ public class PlayerAvatarBody : MonoBehaviour
     /// look: the body follows the head's turn slowly, and quickly once it's more than TurnAfter degrees behind.
     /// With a <paramref name="floorY"/>, the feet stand on it (the Rig crouches for a head lower than standing);
     /// they only leave it when the head is higher than the body can reach standing (a jump, a size still easing in).
+    /// The body hangs from the player's neck (EyesAboveNeck below and eyeForward behind the eyes, in the head's own
+    /// frame), so looking down or up moves the eyes, not the chest. With both hands given, hands held out in front
+    /// turn the chest a share of the way toward them.
     /// </summary>
-    public static void Pose(PlayerAvatarRig body, Transform head, ref float bodyYaw, bool snap, float dt, float scale = 1f, float? floorY = null)
+    public static void Pose(PlayerAvatarRig body, Transform head, ref float bodyYaw, bool snap, float dt, float scale = 1f, float? floorY = null,
+                            Transform leftHand = null, Transform rightHand = null)
     {
-        float headYaw = Yaw(head);
-        if (snap) bodyYaw = headYaw;
-        float delta = Mathf.DeltaAngle(bodyYaw, headYaw);
+        var neck = head.position - head.rotation * new Vector3(0f, EyesAboveNeck, body.eyeForward) * scale;
+        float headYaw = Yaw(head), wantYaw = headYaw;
+        if (leftHand != null && rightHand != null)
+        {
+            var reach = Vector3.ProjectOnPlane((leftHand.position + rightHand.position) * 0.5f - neck, Vector3.up);
+            if (reach.magnitude > 0.2f * scale)
+            {
+                float off = Mathf.DeltaAngle(headYaw, Quaternion.LookRotation(reach.normalized, Vector3.up).eulerAngles.y);
+                if (Mathf.Abs(off) < 90f) wantYaw = headYaw + off * HandsTurnShare;
+            }
+        }
+        if (snap) bodyYaw = wantYaw;
+        float delta = Mathf.DeltaAngle(bodyYaw, wantYaw);
         float rate = Mathf.Abs(delta) > TurnAfter ? FastTurn : SlowTurn;
         bodyYaw += delta * (1f - Mathf.Exp(-rate * dt));
 
         var turn = Quaternion.Euler(0f, bodyYaw, 0f);
-        var feet = head.position - turn * new Vector3(0f, body.eyeHeight, body.eyeForward) * scale;
+        var feet = neck - turn * new Vector3(0f, body.eyeHeight - EyesAboveNeck, 0f) * scale;
         if (floorY is float floor) feet.y = Mathf.Max(floor, feet.y);
         body.transform.SetPositionAndRotation(feet, turn);
         var parent = body.transform.parent;

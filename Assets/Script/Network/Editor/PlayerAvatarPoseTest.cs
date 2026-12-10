@@ -17,7 +17,7 @@ using UnityEngine;
 public static class PlayerAvatarPoseTest
 {
     const string KeyRunning = "PlayerAvatarPoseTest.running", KeyOut = "PlayerAvatarPoseTest.out";
-    // The wrist is meant to sit PlayerAvatarRig.wristBack (7 cm) behind the controller, and Unity's hand IK goal sits a
+    // The wrist is meant to sit PlayerAvatarRig.wristBack (7 cm) behind the controller's grip (the palm, ControllerGrip), and Unity's hand IK goal sits a
     // few cm from the wrist bone: 7-12 cm is a hand on the controller. A body in the wrong place misses by 40+ cm.
     const float HandTolerance = 0.15f, EyeTolerance = 0.12f;
     // a foot bone (the ankle) this far under the floor is through it; walking, a foot this far behind is left behind
@@ -34,7 +34,10 @@ public static class PlayerAvatarPoseTest
         ("wave", new Vector3(0, 1.58f, 0), -30, -10, new Vector3(-0.3f, -0.5f, 0.25f), new Vector3(0, -0.3f, 1), new Vector3(0.35f, 0.15f, 0.1f), Vector3.up, Vector3.zero),
         // eyes half a metre lower than standing, looking down at something on the floor
         ("crouch", new Vector3(0, 1.08f, 0.12f), 0, 35, new Vector3(-0.2f, -0.45f, 0.3f), Vector3.down, new Vector3(0.2f, -0.45f, 0.3f), Vector3.down, Vector3.zero),
-        ("walk", new Vector3(0, 1.58f, 0), 0, 0, new Vector3(-0.22f, -0.75f, 0.05f), Vector3.down, new Vector3(0.22f, -0.75f, 0.05f), Vector3.down, new Vector3(0, 0, 0.9f)),
+        // walking with the controllers held up in front (the thumbstick): the arms swing at the sides instead
+        ("walk", new Vector3(0, 1.58f, 0), 0, 0, new Vector3(-0.2f, -0.45f, 0.35f), new Vector3(0, -0.3f, 1), new Vector3(0.2f, -0.45f, 0.35f), new Vector3(0, -0.3f, 1), new Vector3(0, 0, 0.9f)),
+        // hands together in front of the chest, as when holding both controllers close: kept out of the chest
+        ("hands-together", new Vector3(0, 1.58f, 0), 0, 15, new Vector3(-0.05f, -0.38f, 0.10f), Vector3.forward, new Vector3(0.05f, -0.38f, 0.10f), Vector3.forward, Vector3.zero),
     };
 
     static int step, poseIndex, avatarIndex;
@@ -142,7 +145,7 @@ public static class PlayerAvatarPoseTest
         var bodyTurn = Quaternion.Euler(0, p.yaw, 0);
         left.SetPositionAndRotation(eye + bodyTurn * p.left, Quaternion.LookRotation(bodyTurn * p.leftAim, bodyTurn * Vector3.Cross(p.leftAim, Vector3.right).normalized + Vector3.up * 0.01f));
         right.SetPositionAndRotation(eye + bodyTurn * p.right, Quaternion.LookRotation(bodyTurn * p.rightAim, bodyTurn * Vector3.Cross(p.rightAim, Vector3.right).normalized + Vector3.up * 0.01f));
-        PlayerAvatarBody.Pose(avatars[avatarIndex], head, ref bodyYaw, snap, Time.deltaTime, 1f, 0f);   // the floor plane at 0
+        PlayerAvatarBody.Pose(avatars[avatarIndex], head, ref bodyYaw, snap, Time.deltaTime, 1f, 0f, left, right);   // the floor plane at 0
     }
 
     static void CheckAndShoot()
@@ -156,7 +159,29 @@ public static class PlayerAvatarPoseTest
         float dr = Vector3.Distance(animator.GetBoneTransform(HumanBodyBones.RightHand).position, right.position);
         float de = Vector3.Distance(animator.GetBoneTransform(HumanBodyBones.Head).position + a.transform.rotation * new Vector3(0, 0.08f, a.eyeForward), head.position);
         Debug.Log($"[PlayerAvatarPoseTest] {who}: left hand {dl * 100:F0} cm from its controller, right {dr * 100:F0} cm, eyes {de * 100:F0} cm from the head");
-        if (dl > HandTolerance || dr > HandTolerance) failures.Add($"{who}: hands {dl * 100:F0}/{dr * 100:F0} cm from the controllers");
+        bool walking = p.move != Vector3.zero, together = p.name == "hands-together";
+        if (!walking && !together && (dl > HandTolerance || dr > HandTolerance)) failures.Add($"{who}: hands {dl * 100:F0}/{dr * 100:F0} cm from the controllers");
+        if (walking)
+        {
+            // swinging at the sides: the wrists well below the controllers held at the chest
+            float low = Mathf.Min(left.position.y - animator.GetBoneTransform(HumanBodyBones.LeftHand).position.y,
+                                  right.position.y - animator.GetBoneTransform(HumanBodyBones.RightHand).position.y);
+            Debug.Log($"[PlayerAvatarPoseTest] {who}: arms swinging {a.Walk * 100:F0}%, wrists at least {low * 100:F0} cm below the controllers");
+            if (a.Walk < 0.9f || low < 0.15f) failures.Add($"{who}: the arms follow the controllers while walking (swing {a.Walk * 100:F0}%, {low * 100:F0} cm below)");
+        }
+        if (together)
+        {
+            // the wrists outside the chest, in front of it, and still near the controllers
+            foreach (var (bone, ctl) in new[] { (HumanBodyBones.LeftHand, left), (HumanBodyBones.RightHand, right) })
+            {
+                var w = a.transform.InverseTransformPoint(animator.GetBoneTransform(bone).position);
+                float inside = Mathf.Pow(w.x / a.torsoHalfWidth, 2) + Mathf.Pow(w.z / a.torsoFront, 2);
+                float d = Vector3.Distance(animator.GetBoneTransform(bone).position, ctl.position);
+                Debug.Log($"[PlayerAvatarPoseTest] {who}: {bone} {w.z * 100:F0} cm in front of the spine (chest {a.torsoFront * 100:F0}), {d * 100:F0} cm from its controller");
+                if (inside < 1f) failures.Add($"{who}: {bone} inside the chest");
+                if (d > 0.25f) failures.Add($"{who}: {bone} {d * 100:F0} cm from its controller");
+            }
+        }
         // the crouch can't always reach eyes as low as the player's: there, only the feet and the knees matter
         if (de > EyeTolerance && p.name != "crouch") failures.Add($"{who}: eyes {de * 100:F0} cm from the head");
 

@@ -96,6 +96,20 @@ menu and the card share the same Gallery return. The exit binds to the animated 
 created under the bootstrap in Awake (#218). Without that actor, it uses the Figure from the shared Vincent prefab at
 `VincentPose`, hides the Vincent stand-in, and keeps the existing easel. No voice service is needed for the exit.
 
+### Two players
+
+Vincent's walk is shared by `CafeLink` (`Assets/Script/Network/`), on each avatar. When one player follows him, he sets
+off on every headset. Walk along or stay, as you like: the gold and the next scene are only for the player who chose
+them. He waits at the street's end; come within 3 m and he offers you **Follow Vincent** and **Back to the Gallery**
+too, also in Explore Freely. If he is talking with you when he's followed, he finishes first and then catches up.
+Someone who comes in later finds him where he is by then.
+
+In Explore Freely, **Finish visiting the café** offers **Back to the Gallery** (before `CafeLink` it did nothing there).
+
+**Check with two Editors** (two copies of the project, both with the team's `PhotonAppSettings.asset`):
+`-executeMethod CafeRoomTest.RunFromCommandLine` in each, one with `CAFE_ROLE=lead` and one with `CAFE_ROLE=follow`.
+With `CAFE_CASE=late` in both, start the follower a minute later to check joining late.
+
 ### Integrated Editor check
 
 Run from this worktree with Unity closed and Git LFS assets downloaded. On macOS:

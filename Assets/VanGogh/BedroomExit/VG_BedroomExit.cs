@@ -12,8 +12,9 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 /// than he is); he turns to its handle and reaches it with his right hand, and the real door swings into its niche. It is
 /// opened through its own networked path, as a grab or the room's reset moves it: NetworkGrabbable.WhenOwned asks for its
 /// state authority and the door moves once this headset has it, so its pose goes to everyone (the others see it open).
-/// The niche's back (Door_Frames_12) is hidden on this headset only, so the stairs (Resources/VG_Stairs: a landing and
+/// The niche's back (Door_Frames_12) is hidden on each headset where he goes through, so the stairs (Resources/VG_Stairs: a landing and
 /// four steps, only drawn: no colliders, no teleport) can go deeper than the niche; he walks in and up as the gold rises.
+/// With other players in the room they all see this walk (BedroomLink): one headset leads him, the others' keep up.
 /// The door stays open for everyone, so another player's Vincent may find it open: the shut door's pose is kept in its
 /// frames' space (Door_Frames, which never move) from when the room loads, and an open door is not reached for or swung.
 /// His way and the stairs are in the shut door's space (the stairs' is it turned half round: their +x goes in), so they
@@ -141,7 +142,60 @@ public class VG_BedroomExit : MonoBehaviour
         return exit;
     }
 
-    void Update() { if (autoStep) flow.Step(Time.deltaTime); }
+    void Update()
+    {
+        if (!autoStep) return;
+        flow.Step(Time.deltaTime);
+        StepRoomWalk(Time.deltaTime);
+    }
+
+    // ------------------------------------------------------------------- his walk, shared with the room (BedroomLink)
+
+    const float MaxRoomPace = 1.2f, CatchUp = 1.5f;   // metres a second; and that much faster per metre behind
+    bool setOff, borrowedDoor, roomWalking;
+    float roomWalked, roomSpeed;
+    int roomPhase;
+
+    /// <summary>He has set off here, for whoever asked, and how far he has come (BedroomLink sends them).</summary>
+    public bool VincentLeft => setOff;
+    public float VincentWalked => lead.Walked;
+    /// <summary>This headset's player follows him.</summary>
+    public bool Leading => flow.Now == VG_ExitFlow.Beat.Walking || flow.Now == VG_ExitFlow.Beat.Gold;
+    /// <summary>He has set off in the room and this headset isn't the one that leads him: here he keeps up with theirs, and
+    /// leaves the door and the furniture to it.</summary>
+    public bool Watching { get; private set; }
+
+    /// <summary>His walk in the room (BedroomLink, every frame): whether he has set off, whether this headset leads him, how
+    /// far the leading one has brought him (metres, speed, Phase). The gold and the way on stay with whoever chose them.</summary>
+    public void ShareRoom(bool walking, bool leadHere, float walked, float speed, int phase)
+    {
+        roomWalking = walking;
+        Watching = walking && !leadHere;
+        roomWalked = walked; roomSpeed = speed; roomPhase = phase;
+        lead.Pace = Watching ? RoomPace : (System.Func<float>)null;
+    }
+
+    float RoomPace()
+    {
+        if (roomPhase > Phase) return MaxRoomPace;   // theirs is already past this leg
+        float gap = roomWalked - lead.Walked;
+        if (gap < -0.05f) return 0f;
+        float pace = roomSpeed + gap * CatchUp;
+        return pace < 0.05f ? 0f : Mathf.Min(pace, MaxRoomPace);
+    }
+
+    /// <summary>Another player followed him: he goes to the door here as well, and up the stairs, and waits there.</summary>
+    void StepRoomWalk(float dt)
+    {
+        if (!roomWalking || Leading || door == null) return;   // the flow steps him while this player follows him
+        if (!setOff)
+        {
+            var talker = GetComponent<SpeechToProxy>();
+            if (talker != null && talker.IsBusy) return;   // he finishes talking first
+            SetOff();
+        }
+        Walk(dt);
+    }
 
     /// <summary>A point in the stairs' space (the closed door's, turned half round), in the world.</summary>
     public Vector3 InStairs(float x, float y, float z) => stairsSpace.MultiplyPoint3x4(new Vector3(x, y, z));
@@ -156,7 +210,8 @@ public class VG_BedroomExit : MonoBehaviour
 
     void SetOff()
     {
-        if (Phase > 0 || door == null) return;   // Follow again after a scene change that didn't happen: he goes on from where he is
+        if (setOff || door == null) return;   // Follow again after a scene change that didn't happen: he goes on from where he is
+        setOff = true;
         var alive = GetComponent<VincentAlive>();   // his turning and breathing would fight the walk
         if (alive != null) alive.enabled = false;
         // His capsule is on VG_Vincent's root ("nobody lands inside him"), which stays by the easel while his Figure
@@ -171,7 +226,7 @@ public class VG_BedroomExit : MonoBehaviour
         doorSpace = Matrix4x4.TRS(closed.position, closed.rotation, door.lossyScale);
         stairsSpace = doorSpace * Matrix4x4.Rotate(Quaternion.Euler(0f, 180f, 0f));
         way = ToTheDoor.Select(p => doorSpace.MultiplyPoint3x4(new Vector3(p.x, 0f, p.y))).ToArray();
-        ClearTheWay();
+        if (!Watching) ClearTheWay();   // theirs does, and its pieces' poses come to everyone
     }
 
     /// <summary>Sends back the pieces the visitor moved into his way (see Corridor); Glide moves them. Not one in a hand,
@@ -261,8 +316,13 @@ public class VG_BedroomExit : MonoBehaviour
             Face(knob - lead.body.position, dt);
             Reach(knob, Mathf.Clamp01(t / ReachSeconds));
             reached = true;
-            if (t >= ReachSeconds) { Open(); Next(); }
+            if (t >= ReachSeconds && !Watching) { Open(); Next(); }   // theirs opens it
             return false;
+        }
+        if (borrowedDoor && !Watching)   // whoever led him left: the door, if they hadn't got it open, is this headset's to open
+        {
+            borrowedDoor = reached = false;
+            if (Angle() < OpenDeg - 0.5f) { Owned = false; AskForDoor(() => { Owned = true; angleFrom = Angle(); }); }
         }
         if (!Owned) { t = 0f; Reach(knob, reached ? 1f : 0f); return false; }   // his hand on the handle until the door is this headset's
         if (t <= SwingSeconds + dt && angleFrom < OpenDeg - 0.5f) Swing(Mathf.Lerp(angleFrom, OpenDeg, Mathf.SmoothStep(0f, 1f, t / SwingSeconds)));   // his hand goes with it, then lets go
@@ -313,7 +373,8 @@ public class VG_BedroomExit : MonoBehaviour
     /// appear behind the door.</summary>
     void Open()
     {
-        if (Angle() >= OpenDeg - 0.5f) { Owned = true; angleFrom = Angle(); }   // open already: nothing to ask for or swing
+        if (Watching) { Owned = borrowedDoor = true; angleFrom = OpenDeg; }   // another headset is opening it
+        else if (Angle() >= OpenDeg - 0.5f) { Owned = true; angleFrom = Angle(); }   // open already: nothing to ask for or swing
         else AskForDoor(() => { Owned = true; angleFrom = Angle(); });
         var back = GameObject.Find(NicheBack);
         if (back != null) back.GetComponent<Renderer>().enabled = false;

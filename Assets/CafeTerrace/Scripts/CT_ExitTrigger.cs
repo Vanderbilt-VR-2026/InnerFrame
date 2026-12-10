@@ -11,7 +11,7 @@ namespace InnerFrame.CafeTerrace
     {
         public static event Action<CT_ExitTrigger> Reached;
         /// <summary>The card's first answer: what the visitor agrees to, named (was VG_ExitFlow.Follow, "Follow Vincent").</summary>
-        public const string GoOn = "Follow Vincent to The Starry Night"; // PLACEHOLDER (Serena's words)
+        public const string GoOn = "Follow Vincent"; // PLACEHOLDER (Serena's words)
         /// <summary>Wall-clock seconds from the visitor's choice to the gold. Nothing pauses, resets or extends it.</summary>
         public const float GoldSeconds = 10f;
         public VG_ExitFlow Flow { get; private set; }

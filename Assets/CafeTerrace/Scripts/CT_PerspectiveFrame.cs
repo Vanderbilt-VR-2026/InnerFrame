@@ -1,0 +1,341 @@
+using System;
+using UnityEngine;
+using UnityEngine.Events;
+
+namespace InnerFrame.CafeTerrace
+{
+    /// <summary>What the perspective frame is doing. Carried, Warm and Found are all "in a hand"; whether the visitor
+    /// is looking through it (the trigger held) is CT_PerspectiveFrame.Looking, beside these.</summary>
+    public enum CT_FrameState
+    {
+        Stowed,    // standing at its rest, not taken yet (or let go and gone back)
+        Carried,   // in a hand, too far from the painter's spot for the picture to show
+        Warm,      // in a hand, near enough and turned enough that looking would show the picture
+        Found,     // in a hand, standing on the painter's spot and facing his way
+        Planted,   // standing in the ground (planted right, from the found place it shows the picture by itself: ViewingPlanted)
+    }
+
+    /// <summary>Where a chime comes from: arriving on the found place while looking, or planting the frame there.</summary>
+    public enum CT_ChimeKind { Arrival, Plant }
+
+    /// <summary>
+    /// "The Little Window": Vincent's perspective frame. The visitor holds the trigger to LOOK through it; only then is
+    /// the picture in its opening (the square as the painter's eye sees it, CT_FrameWindow.shader) drawn, as strong as
+    /// the score says: nearer the spot the painting was composed from and turned more the way the painter looked,
+    /// stronger. On the spot and facing his way (Found) while looking: the picture at full strength, a gold inner edge,
+    /// and one chime per arrival. Letting go of the trigger ends the look and raises LookEnded(true), which
+    /// Vincent's hints listen to. Planting the frame there is what the scene waits for.
+    ///
+    /// PLANTED RIGHT (planted while Found, or within the tolerance), nobody holds it, so there is no trigger: the
+    /// picture shows by itself, full strength with the gold edge, while the visitor's head is in the found disc and
+    /// their face is turned within foundYawDegrees of his heading (ViewingPlanted), fading in and out at
+    /// alphaPerSecond. A frame planted WRONG shows nothing, even from the painter's spot: from there the picture would
+    /// line up through it wherever it stands, and showing it would tell the visitor, just after Vincent said "not
+    /// there", that where it stands does not matter. A right plant chimes once, at the plant; coming back to look
+    /// later does not chime.
+    ///
+    /// ONE CHIME FOR ONE MOMENT: the arrival chime and the plant chime are the same sound. When the plant comes within
+    /// SameMomentSeconds of an arrival chime (the trigger held, the visitor arrives and presses A at once: in the same
+    /// frame, or the next ones), only one sounds, and it counts as the plant's: the arrival's is not played again
+    /// and is counted in ArrivalChimesTakenOver. Further apart, they are two moments and two chimes.
+    ///
+    /// How near is measured from the visitor's HEAD; which way is measured from the FRAME. Both on the ground: height,
+    /// pitch and roll are ignored. Every length is in PLAYER metres (multiplied by the layout's rigScale, given in
+    /// Bind), so the numbers mean the same whatever scale the rig has.
+    ///
+    /// There is no failure and no counter: planting anywhere works, and raises OnPlantedWrong or OnPlantedCorrect.
+    /// The starting numbers have not been tuned on a headset.
+    /// </summary>
+    [RequireComponent(typeof(CT_FrameCarry))]
+    public class CT_PerspectiveFrame : MonoBehaviour
+    {
+        [Header("Tolerances (player metres, degrees)")]
+        [Tooltip("Further than this from the painter's spot, the picture does not show.")]
+        public float ghostAppear = 5.0f;
+        [Tooltip("At this distance the picture is at half strength (when the frame is turned right).")]
+        public float ghostHalf = 2.5f;
+        [Tooltip("Within this of the painter's spot, on the ground, the place is found. 0.45: the visitor stands beside Vincent, not in him.")]
+        public float foundRadius = 0.45f;
+        [Tooltip("The frame within this of the painter's heading, the direction is found.")]
+        public float foundYawDegrees = 12f;
+
+        [Header("Feel")]
+        [Tooltip("Turned this far off or more, the picture is at its faintest for that distance.")]
+        public float yawFalloffDegrees = 60f;
+        [Tooltip("How much of the picture stays when the frame is turned away: never nothing, so a visitor on the spot learns to turn.")]
+        [Range(0f, 1f)] public float yawFloor = 0.35f;
+        [Tooltip("Found is kept until this much further out (player metres) and this much further round (degrees), so it does not flicker at the edge.")]
+        public float leaveMargin = 0.05f, leaveYawMargin = 2f;
+        [Tooltip("The picture's strength at a score of 1 while not yet Found. Found is always full strength.")]
+        [Range(0f, 1f)] public float maxAlpha = 0.9f;
+        [Tooltip("How fast the picture's strength follows the score while looking, per second. Letting go of the trigger hides it at once.")]
+        public float alphaPerSecond = 3f;
+        [Tooltip("The inner edge of the opening, drawn while looking from the found place.")]
+        public Color foundEdge = new Color(1f, 0.78f, 0.32f, 1f);
+
+        [Header("Set by CT_FrameSetup")]
+        public Renderer overlay;
+
+        [Header("What the scene listens to")]
+        public UnityEvent OnFound;            // in a hand: came onto the spot, facing right
+        public UnityEvent OnLostFound;        // in a hand: left it again
+        public UnityEvent OnPlantedCorrect;   // planted while Found
+        public UnityEvent OnPlantedWrong;     // planted anywhere else; it can be pulled out and tried again
+
+        /// <summary>The trigger is held: the visitor is looking through the frame.</summary>
+        public event Action LookStarted;
+        /// <summary>The look is over. True: the visitor let go of the trigger (Vincent answers with a hint). False: it
+        /// ended because the frame was planted or let go.</summary>
+        public event Action<bool> LookEnded;
+        /// <summary>Once per arrival on the found place, the first moment the visitor is looking from it; and once
+        /// when the frame is planted right. Never for the planted view. One sound each; see SameMomentSeconds.</summary>
+        public event Action<CT_ChimeKind> Chimed;
+
+        /// <summary>A plant this soon after an arrival chime (seconds of the frame's own clock) is the same moment:
+        /// one chime, the plant's. A frame at 72 Hz is 0.014 s; a person pressing "at once" is within about 0.1 s.</summary>
+        public const float SameMomentSeconds = 0.1f;
+
+        public CT_FrameState State { get; private set; } = CT_FrameState.Stowed;
+        public bool Looking { get; private set; }
+        /// <summary>Chimes sounded so far (for the checks).</summary>
+        public int ChimeCount { get; private set; }
+        /// <summary>Arrival chimes that a plant at the same moment took over (one sound, counted once, as the plant's).</summary>
+        public int ArrivalChimesTakenOver { get; private set; }
+        /// <summary>What the last chime that sounded stands for.</summary>
+        public CT_ChimeKind LastChime { get; private set; }
+        /// <summary>0 or 1: the gold inner edge.</summary>
+        public float EdgeStrength { get; private set; }
+        public float MetresToWorld => metresToWorld;
+        /// <summary>Whose position is measured now: Head, or else the main camera.</summary>
+        public Transform CurrentHead => Head != null ? Head : Camera.main != null ? Camera.main.transform : null;
+        /// <summary>0 to 1: how well the visitor's place and the frame's heading match the painter's.</summary>
+        public float Score { get; private set; }
+        /// <summary>Head to the painter's spot, on the ground, in player metres.</summary>
+        public float Distance { get; private set; } = float.PositiveInfinity;
+        /// <summary>Between the frame's heading and the painter's, in degrees, 0 to 180: |TurnBy|.</summary>
+        public float YawError { get; private set; } = 180f;
+        /// <summary>The turn, in degrees (-180 to 180), that would bring the frame round to the painter's heading.
+        /// Positive: clockwise seen from above, which is to the visitor's right whichever way they face.</summary>
+        public float TurnBy { get; private set; } = 180f;
+        /// <summary>Between the way the visitor's FACE points (on the ground) and the painter's heading, 0 to 180.</summary>
+        public float HeadYawError { get; private set; } = 180f;
+        /// <summary>Planted RIGHT, and the visitor's head in the found disc, facing his way: the picture shows, no trigger.</summary>
+        public bool ViewingPlanted { get; private set; }
+        public bool WithinTolerance { get; private set; }
+        public bool PlantedCorrect { get; private set; }
+        public float OverlayAlpha { get; private set; }
+        public Pose Target { get; private set; }
+        public bool Bound { get; private set; }
+        /// <summary>Off: whoever owns it calls Step (the checks).</summary>
+        public bool AutoStep { get; set; } = true;
+        /// <summary>Whose position is measured. Null: the main camera.</summary>
+        public Transform Head { get; set; }
+        public CT_FrameCarry Carry => carry != null ? carry : carry = GetComponent<CT_FrameCarry>();
+
+        static readonly int AlphaId = Shader.PropertyToID("_Alpha"), RightId = Shader.PropertyToID("_PainterRight"),
+            UpId = Shader.PropertyToID("_PainterUp"), ForwardId = Shader.PropertyToID("_PainterForward"),
+            TanId = Shader.PropertyToID("_TanHalfFov"), AspectId = Shader.PropertyToID("_Aspect"),
+            FoundId = Shader.PropertyToID("_Found"), EdgeColorId = Shader.PropertyToID("_EdgeColor");
+
+        bool chimedThisArrival;
+        float clock, lastChimeAt = float.NegativeInfinity;   // the frame's own time (Step's dt), so the checks can drive it
+        CT_FrameCarry carry;
+        MaterialPropertyBlock block;
+        Quaternion viewRotation = Quaternion.identity;
+        float viewTan = Mathf.Tan(32.5f * Mathf.Deg2Rad), viewAspect = 0.8f;
+        float metresToWorld = 1f;
+
+        /// <summary>The painter's spot and heading (world), and world units per player metre. Called once by the scene.</summary>
+        public void Bind(Pose target, float metresToWorld)
+        {
+            Target = target;
+            this.metresToWorld = Mathf.Max(0.0001f, metresToWorld);
+            Bound = true;
+            Listen();
+        }
+
+        /// <summary>The view the picture was rendered from: its rotation in the world, its vertical field of view and
+        /// its width / height. The same record of the layout that CT_Shots rendered it from.</summary>
+        public void SetView(Quaternion rotation, float verticalFovDegrees, float aspect)
+        {
+            viewRotation = rotation;
+            viewTan = Mathf.Tan(Mathf.Clamp(verticalFovDegrees, 1f, 170f) * 0.5f * Mathf.Deg2Rad);
+            viewAspect = Mathf.Max(0.01f, aspect);
+            Show();
+        }
+
+        /// <summary>
+        /// The one score: 0 to 1 from how far the head is from the spot and how far the frame is turned from the
+        /// painter's heading. Distance: 0 at ghostAppear and beyond, 0.5 at ghostHalf, 1 at foundRadius and nearer,
+        /// straight lines between. Yaw: 1 within foundYawDegrees, falling to yawFloor at yawFalloffDegrees. Multiplied.
+        /// </summary>
+        public static float Scoring(float distance, float yawError, float ghostAppear, float ghostHalf, float foundRadius,
+            float foundYawDegrees, float yawFalloffDegrees, float yawFloor)
+        {
+            float near;
+            if (distance >= ghostAppear) near = 0f;
+            else if (distance >= ghostHalf) near = 0.5f * Mathf.InverseLerp(ghostAppear, ghostHalf, distance);
+            else if (distance > foundRadius) near = 0.5f + 0.5f * Mathf.InverseLerp(ghostHalf, foundRadius, distance);
+            else near = 1f;
+            float turned = yawError <= foundYawDegrees ? 1f
+                : Mathf.Lerp(1f, yawFloor, Mathf.InverseLerp(foundYawDegrees, Mathf.Max(foundYawDegrees + 0.01f, yawFalloffDegrees), yawError));
+            return Mathf.Clamp01(near * turned);
+        }
+
+        void OnEnable() { Listen(); Show(); }
+
+        // also from Bind: in edit mode (the checks) OnEnable does not run
+        void Listen()
+        {
+            Unlisten();
+            Carry.PlantedAt += OnPlanted;
+            Carry.TriggerDown += BeginLook;
+            Carry.TriggerUp += ReleaseLook;
+        }
+
+        void Unlisten()
+        {
+            Carry.PlantedAt -= OnPlanted;
+            Carry.TriggerDown -= BeginLook;
+            Carry.TriggerUp -= ReleaseLook;
+        }
+
+        void OnDisable() { EndLook(false); Unlisten(); }
+
+        void Update() { if (AutoStep) Step(Time.deltaTime); }
+
+        /// <summary>The trigger is pressed while the frame is in a hand: start looking.</summary>
+        public void BeginLook()
+        {
+            if (Looking || !Carry.Held || Carry.Planted) return;
+            Looking = true;
+            LookStarted?.Invoke();
+        }
+
+        void ReleaseLook() => EndLook(true);
+
+        /// <summary>Stop looking: the picture goes at once. `released`: the visitor let go of the trigger (then
+        /// LookEnded(true), after a fresh measurement, so whoever answers it reads where the visitor is now).</summary>
+        public void EndLook(bool released)
+        {
+            if (!Looking) return;
+            Measure();
+            Looking = false;
+            OverlayAlpha = 0f; EdgeStrength = 0f;
+            Show();
+            LookEnded?.Invoke(released);
+        }
+
+        public void Step(float dt)
+        {
+            clock += Mathf.Max(0f, dt);
+            Measure();
+            if (Looking && (!Carry.Held || Carry.Planted)) EndLook(false);
+            var next = Carry.Planted ? CT_FrameState.Planted
+                : !Carry.Held ? CT_FrameState.Stowed
+                : WithinTolerance ? CT_FrameState.Found
+                : Score > 0f ? CT_FrameState.Warm : CT_FrameState.Carried;
+            if (next != State)
+            {
+                var was = State;
+                State = next;
+                if (next == CT_FrameState.Found) OnFound.Invoke();
+                else if (was == CT_FrameState.Found && next != CT_FrameState.Planted) OnLostFound.Invoke();
+            }
+            // any time away from the found place ends the arrival, however the state left Found (planting sets it directly)
+            if (State != CT_FrameState.Found) chimedThisArrival = false;
+            // planted right: the picture from the found place, without the trigger (nobody holds the frame). No chime
+            // here: a right plant chimed when it was made (OnPlanted)
+            ViewingPlanted = State == CT_FrameState.Planted && PlantedCorrect && InFoundPlace(ViewingPlanted);
+            bool foundAndLooking = Looking && State == CT_FrameState.Found;
+            // one chime per arrival: entering the place while looking, or starting to look once there, whichever is first
+            if (foundAndLooking && !chimedThisArrival)
+            {
+                chimedThisArrival = true;
+                Ring(CT_ChimeKind.Arrival);
+            }
+            // nothing in the opening unless the visitor is looking through it, or it is planted and they are on the spot
+            bool planted = State == CT_FrameState.Planted;
+            float want = foundAndLooking || ViewingPlanted ? 1f : Looking ? Score * maxAlpha : 0f;
+            OverlayAlpha = Looking || planted ? Mathf.MoveTowards(OverlayAlpha, want, Mathf.Max(0f, alphaPerSecond) * dt) : 0f;
+            EdgeStrength = foundAndLooking ? 1f : planted ? OverlayAlpha : 0f;   // planted: the edge fades with the picture
+            Show();
+        }
+
+        void Measure()
+        {
+            var head = CurrentHead;
+            if (!Bound || head == null) { Distance = float.PositiveInfinity; YawError = TurnBy = HeadYawError = 180f; Score = 0f; WithinTolerance = false; return; }
+            Vector3 to = head.position - Target.position; to.y = 0f;
+            Distance = to.magnitude / metresToWorld;
+            float targetYaw = Target.rotation.eulerAngles.y;
+            TurnBy = Mathf.DeltaAngle(CT_FrameCarry.Yaw(transform.forward, targetYaw + 180f), targetYaw);
+            YawError = Mathf.Abs(TurnBy);
+            HeadYawError = Mathf.Abs(Mathf.DeltaAngle(CT_FrameHints.HeadYaw(head), targetYaw));
+            Score = Scoring(Distance, YawError, ghostAppear, ghostHalf, foundRadius, foundYawDegrees, yawFalloffDegrees, yawFloor);
+            // a hard test, not a threshold on the score; once found it is kept a little past the edge
+            float radius = foundRadius + (WithinTolerance ? leaveMargin : 0f), yaw = foundYawDegrees + (WithinTolerance ? leaveYawMargin : 0f);
+            WithinTolerance = Distance <= radius && YawError <= yaw;
+        }
+
+        /// <summary>The visitor's head in the found disc and their face turned his way (the planted view). Once in,
+        /// kept a little past the edge, like Found, so it does not flicker.</summary>
+        bool InFoundPlace(bool keep) =>
+            Distance <= foundRadius + (keep ? leaveMargin : 0f) && HeadYawError <= foundYawDegrees + (keep ? leaveYawMargin : 0f);
+
+        void OnPlanted(Pose _)
+        {
+            bool held = State == CT_FrameState.Found;   // what the visitor was shown a moment ago decides
+            float shown = OverlayAlpha;
+            EndLook(false);
+            Measure();
+            PlantedCorrect = held || WithinTolerance;
+            State = CT_FrameState.Planted;
+            ViewingPlanted = PlantedCorrect && InFoundPlace(false);
+            // planted from the found place while looking: the picture stays as it was, no blink off and back
+            if (ViewingPlanted) { OverlayAlpha = shown; EdgeStrength = shown; Show(); }
+            if (PlantedCorrect)
+            {
+                Ring(CT_ChimeKind.Plant);   // the one chime for the planted frame
+                OnPlantedCorrect.Invoke();
+            }
+            else OnPlantedWrong.Invoke();
+        }
+
+        /// <summary>One chime, unless it is a plant at the same moment as an arrival chime: that one is already
+        /// sounding (the same sound), so it becomes the plant's, and no second one starts on top of it.</summary>
+        void Ring(CT_ChimeKind kind)
+        {
+            if (kind == CT_ChimeKind.Plant && LastChime == CT_ChimeKind.Arrival && ChimeCount > 0 && clock - lastChimeAt <= SameMomentSeconds)
+            {
+                ArrivalChimesTakenOver++;
+                LastChime = CT_ChimeKind.Plant;
+                lastChimeAt = clock;
+                return;
+            }
+            ChimeCount++;
+            LastChime = kind;
+            lastChimeAt = clock;
+            Chimed?.Invoke(kind);
+        }
+
+        void Show()
+        {
+            if (overlay == null) return;
+            bool visible = OverlayAlpha > 0.002f && overlay.sharedMaterial != null;
+            if (overlay.enabled != visible) overlay.enabled = visible;
+            if (!visible) return;
+            block ??= new MaterialPropertyBlock();
+            overlay.GetPropertyBlock(block);
+            block.SetFloat(AlphaId, OverlayAlpha);
+            block.SetVector(RightId, viewRotation * Vector3.right);
+            block.SetVector(UpId, viewRotation * Vector3.up);
+            block.SetVector(ForwardId, viewRotation * Vector3.forward);
+            block.SetFloat(TanId, viewTan);
+            block.SetFloat(AspectId, viewAspect);
+            block.SetFloat(FoundId, EdgeStrength);
+            block.SetColor(EdgeColorId, foundEdge);
+            overlay.SetPropertyBlock(block);
+        }
+    }
+}

@@ -19,8 +19,8 @@ October 1888, text-to-speech), and his answer plays from the portrait.
 - In the Painted Bedroom, a 3D Vincent (Tripo model) stands by the left wall with
   an easel, palette and brush, facing where you arrive, and answers the same way.
   He is 1.70 m tall in the room, as in The Starry Night (Cici, 2026-11-17; `VincentScale` in
-  `VanGoghSpawner`, 1.0). The XR rig is scaled 0.8 here as there, so he feels about 2.1 m to you in both;
-  his eyes (1.55 m) are above a standing visitor's (1.28 m). He was 1.40 m before. He was made with Tripo on a paid plan, whose terms give
+  `VanGoghSpawner`, 1.0). The XR rig is at scale 1 here as there (0.8 until #233, when he felt about 2.1 m tall),
+  so you meet him at your own height: his eyes are at 1.55 m. He was 1.40 m before. He was made with Tripo on a paid plan, whose terms give
   paid users the rights to their models (see `docs/ASSETS.md`).
   - **His easel and palette** are Tripo models too (Smart Mesh P2.0 from painted reference images, 2026-10-27), cleaned
     by `Art/Source/VanGogh/Props/clean_easel.py` and `clean_palette.py` (no decimation: 4,727 and 4,884 triangles, one
@@ -307,8 +307,8 @@ On the desktop the mirror counts as held once it has left the wall, not at the c
 ### Test on the Quest
 
 1. Build as usual.
-2. In the room, turn left to find Vincent. The mirror's glass is 1.8–2.3 m up in the room, out of a hand's reach at
-   this rig scale, so take it with the ray.
+2. In the room, turn left to find Vincent. The mirror's glass is 1.8–2.3 m up in the room, at the edge of a
+   standing hand's reach, so take it with the ray if you can't reach it.
 3. Bring it near his face; let go there once.
 4. Check:
    - each stage and line;
@@ -357,7 +357,8 @@ files are still in the repo, unused.
 ## The way on from the Painted Bedroom (2026-11-17)
 
 `Assets/VanGogh/BedroomExit/` (added to Vincent by `VanGoghSpawner`), on the same beats as The Starry Night's exit
-(`Assets/VanGogh/Lead/VG_ExitFlow.cs`). On each headset by itself:
+(`Assets/VanGogh/Lead/VG_ExitFlow.cs`). With other players in the room his walk is shared (*With two players*, below);
+the rest is each headset's own:
 1. Once the portrait is done and his closing line ("There, it's done…") has ended, and 3 s of quiet after it, he asks:
    "There's something outside I want to show you. Will you come with me?" (`follow` in
    `Art/Source/VanGogh/mirror_lines.txt`, Piper, the same voice as his other lines).
@@ -378,11 +379,17 @@ files are still in the repo, unused.
   are not touched, and there is never a second door. The door stays open for everyone: another player's Vincent finds
   it open, so the shut door's pose is kept in its frames' space (`Door_Frames`) from when the room loads, and an open
   door isn't reached for or swung again. Open, the door lies flat against the niche's side by the window; its last
-  8.6 cm go into the niche's back (`Door_Frames_12`), which the other players still see (hidden behind it, see
-  `bedroom-7-other-players-view.png` in the PR's pictures). On your headset only, the niche's back (`Door_Frames_12`) is
+  8.6 cm go into the niche's back (`Door_Frames_12`), hidden there too. On each headset where he goes through, the niche's back (`Door_Frames_12`) is
   hidden so the stairs can go deeper than the niche; its collider stays. `Door_Right` is untouched. Nothing in the
   room's files changed. His way and the stairs are in the door's own space, so they follow the room's runtime scale
   (0.889, `PaintedBedroomPhysicsApplier`).
+- **With two players** (`BedroomLink`, `Assets/Script/Network/`, on each avatar): when one follows him, he goes to the door
+  and up the stairs on every headset. The headset of whoever followed him first leads him, at that player's pace; the
+  others' keep up, and leave the door and the furniture to it. The gold and the café are only for players who chose
+  **Follow Vincent**; anyone else keeps their card. Follow once he is up the stairs, and the gold rises at once. If the
+  leading player leaves part-way he waits where he is, until another follows him. Check with two Editors (two copies of
+  the project): `-executeMethod BedroomRoomTest.RunFromCommandLine` in each, one with `BEDROOM_ROLE=lead`, one with
+  `BEDROOM_ROLE=follow`, and `BEDROOM_CASE` `walk`, `handover` (the leader leaves part-way) or `both` (both follow him).
 - **The card's controller rays** need an EventSystem with XRI's UI input module; the room has none until the player
   menu first opens, so the card makes one (as `PlayerMenu` does) when it shows.
 - **The stairs** (`BedroomExit/Resources/VG_Stairs.prefab`, made by Tools > InnerFrame > Van Gogh > Build the Bedroom's

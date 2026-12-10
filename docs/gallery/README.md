@@ -76,19 +76,20 @@ artworks" (`CafeGallerySetup`) now hand the placing to Build Layout.
 
 ### Almond Blossom's blank frame (Serena, 2026-11-17)
 
-- Until you have been into Window in the Studio, Almond Blossom's frame holds a primed, cream-white canvas, lit like the
-  others. Its wall label has no title ("?"), the tab says "4 · To discover", and it carries a Vincent quote ("There is
+- Until you have been into Window in the Studio, Almond Blossom's frame holds the mystery canvas, "A Story Awaits"
+  (`Paintings/Resources/AlmondBlossom_Mystery.png`, loaded at run time by `GalleryPainting.blankImage`; cream if it is
+  missing), lit like the others. Its wall label has no title ("?"), the tab says "4 · To discover", and it carries a Vincent quote ("There is
   nothing more truly artistic than to love people.", to Theo, Arles, 18 Sept 1888, Jo van Gogh-Bonger's translation)
   and the way in: "This canvas is still waiting. Step into Window in the Studio to find out what belongs here." Its
   menu: "?", "Find it in Window in the Studio", and "Not painted yet" in place of Enter.
-- The way in is also written on the canvas itself, big, in the Entrance's Caveat Brush (`BrushFontHD`, warm brown):
-  "This canvas is still waiting... Step into Window in the Studio to find out what belongs here." (`canvasWords`,
-  ASCII only: the font's atlas has nothing else). The words fade first when the painting comes through.
+- The way in is also painted into the mystery canvas itself: "Step into Window in the Studio to discover what belongs
+  here." Nothing is written over it (`canvasWords` is empty since 2026-12-08; set it to write words on the canvas in
+  the Entrance's Caveat Brush again).
 - Every way out of Almond Studio (the end of the story, or Back to Gallery at any moment) ends on the window in full
   bloom, then the colour drains into cream (`AS_Game`, "Leaving"). The Gallery comes out of the same cream with you
-  2.3 m in front of the blank frame, so the window becomes the frame. The first time, Almond Blossom comes through the
-  cream on it from its thick branch out (about 5 s, once you are looking); then its own title, label and picture come
-  back, and its Enter leads into the studio too.
+  2.3 m in front of the blank frame, so the window becomes the frame. The first time, Almond Blossom comes out of the
+  mystery canvas on it from its thick branch out (about 5 s, once you are looking); then its own title, label and
+  picture come back, and its Enter leads into the studio too.
 - It is remembered per player (PlayerPrefs `InnerFrame.AlmondBlossom.Painted` and `.Revealed`; in co-op each headset
   has its own). To see the blank frame again on a machine: delete those two keys (Edit > Clear All PlayerPrefs in the Editor).
 - Build Layout writes the painting into the scene as before; the blank is applied at run time (`GalleryPainting`,

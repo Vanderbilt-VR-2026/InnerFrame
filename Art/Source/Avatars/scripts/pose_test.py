@@ -1,14 +1,16 @@
-"""Pose RIG-Girl through Rigify controls and render front/side views per pose.
-Blender -b <Girl_Rigged.blend> -P pose_test.py -- <out_prefix> [save_blend_with_actions]"""
+"""Pose a player avatar's Rigify rig (RIG-Girl, RIG-Boy) through its controls and render front/side/3-quarter views
+per pose. The rest pose is a T-pose; skirt chains are posed only where the rig has them (the Girl).
+Blender -b <Girl_Rigged.blend|Boy_Rigged.blend> -P pose_test.py -- <out_prefix> [save_blend_with_actions]"""
 import bpy, sys, math
 from mathutils import Matrix, Vector
 args = sys.argv[sys.argv.index('--') + 1:]
 OUTP = args[0]
 SAVE = args[1] if len(args) > 1 else None
 sc = bpy.context.scene
-rig = bpy.data.objects['RIG-Girl']
+rig = next(o for o in bpy.data.objects if o.name.startswith('RIG-'))
 pbs = rig.pose.bones
-H = 1.60
+body = next(o for o in bpy.data.objects if o.name.endswith('_Body'))
+H = round(body.dimensions.z, 2)   # 1.60 Girl, 1.70 Boy: the moves below are in units of height
 print('CTRL', ' '.join(b.name for b in rig.data.bones if not b.name.startswith(('DEF-', 'ORG-', 'MCH-', 'VIS'))))
 
 def save_clean(path):
@@ -48,17 +50,22 @@ def chain_rot(base, axis, degs):
     for n, d in zip(names, degs):
         if n in pbs: rot(n, axis, d)
 
-def pose_stand():
+def pose_stand():          # the rest pose is a T-pose
     pass
+
+def arms_down():           # how a player usually stands: arms at the sides, elbows a little bent
+    rot('upper_arm_fk.L', 'Y', 72); rot('upper_arm_fk.R', 'Y', -72)
+    rot('forearm_fk.L', 'X', -15); rot('forearm_fk.R', 'X', -15)
 
 def pose_walk():
     move('foot_ik.L', (0, -0.075, 0.0))
     move('foot_ik.R', (0, 0.07, 0.025)); rot('foot_ik.R', 'X', 20)
     move('torso', (0, 0.0, -0.012))
-    rot('upper_arm_fk.L', 'X', -12, ); rot('upper_arm_fk.R', 'X', 12)
+    arms_down(); rot('upper_arm_fk.L', 'X', -12); rot('upper_arm_fk.R', 'X', 12)
     chain_rot('skirt_F', 'X', [-8, -6, 0])
 
 def pose_crouch():
+    arms_down()
     move('torso', (0, 0.05, -0.19))
     rot('torso', 'X', 25)
     chain_rot('skirt_F', 'X', [-45, -15, 10])
@@ -66,6 +73,7 @@ def pose_crouch():
     chain_rot('skirt_B', 'X', [10, 10, 5])
 
 def pose_kneel():
+    arms_down()
     move('torso', (0, 0.0, -0.24))
     move('foot_ik.L', (0, -0.19, 0.0))                      # left foot planted forward
     move('foot_ik.R', (0, 0.23, -0.01)); rot('foot_ik.R', 'X', 70)  # right shin along the floor
@@ -73,12 +81,15 @@ def pose_kneel():
     chain_rot('skirt_B', 'X', [10, 15, 10])
     chain_rot('skirt.L', 'X', [-38, 18, 10]); chain_rot('skirt.R', 'X', [-18, 10, 8])
 
-def pose_arms():
-    rot('upper_arm_fk.L', 'X', -85); rot('upper_arm_fk.R', 'X', -85)
-    rot('upper_arm_fk.L', 'Y', 25); rot('upper_arm_fk.R', 'Y', -25)
-    rot('forearm_fk.L', 'X', -30)
+def pose_arms():           # reaching forward, one elbow bent
+    rot('upper_arm_fk.L', 'Z', -80); rot('upper_arm_fk.R', 'Z', 80)
+    rot('upper_arm_fk.L', 'X', 10); rot('upper_arm_fk.R', 'X', 10)
+    rot('forearm_fk.L', 'Z', -40)
 
-POSES = [('stand', pose_stand), ('arms', pose_arms), ('walk', pose_walk), ('crouch', pose_crouch), ('kneel', pose_kneel)]
+def pose_armup():          # one arm raised overhead, the other down (the armpit and the bodice side under it)
+    rot('upper_arm_fk.L', 'Y', -70); rot('upper_arm_fk.R', 'Y', -72)
+
+POSES = [('stand', pose_stand), ('armsdown', arms_down), ('arms', pose_arms), ('armup', pose_armup), ('walk', pose_walk), ('crouch', pose_crouch), ('kneel', pose_kneel)]
 
 sc.render.engine = 'BLENDER_WORKBENCH'
 sc.display.shading.light = 'STUDIO'; sc.display.shading.color_type = 'TEXTURE'

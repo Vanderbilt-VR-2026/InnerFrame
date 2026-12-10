@@ -431,7 +431,7 @@ public class PlayerMenuPanel : MonoBehaviour
 
     void BuildControls(RectTransform page)
     {
-        string[] names = { "Move", "Smooth Turn", "Teleport", "Interact" };
+        string[] names = { "Move", "Snap Turn", "Teleport", "Interact" };
         string[] bindings = { "Left stick", "Right stick left / right", "Right stick forward", "pull the trigger" };
         for (int i = 0; i < names.Length; i++)
         {

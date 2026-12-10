@@ -6,9 +6,12 @@ using UnityEngine;
 
 /// <summary>
 /// Player avatars, last step. For each character in Assets/Script/Network/Avatars/ named in PlayerAvatarBody.Order
-/// (Avatar_BoyWorker.fbx: rigged in Mixamo, Art/Source/Avatars/make_mixamo_upload.py; Avatar_Girl.fbx: rigged with
-/// Rigify in Blender, Art/Source/Avatars/Girl/scripts/export_unity.py): imports it as a Humanoid, gives it a URP Lit material on its 2048 base colour
-/// (Avatars/Textures, from Art/Source/Avatars/make_textures.py) and an Animator with an IK pass, and saves
+/// (Avatar_BoyWorker.fbx and Avatar_Girl.fbx: Tripo models rigged with Rigify in Blender, Art/Source/Avatars/Boy and
+/// Girl, exported by Art/Source/Avatars/scripts/export_unity.py): imports it as a Humanoid, gives it a URP Lit
+/// material on its 2048 base colour (Avatars/Textures, from the same export), drawn on both faces, and an Animator
+/// with an IK pass, skins it with a copy of its mesh whose arms are freed from the torso (PlayerAvatarArmWeights,
+/// Avatars/&lt;name&gt;_Body.asset), cuts the forearms and hands out of that for your own view
+/// (Avatars/&lt;name&gt;_Forearms.asset, PlayerAvatarRig.forearms, used by PlayerViewArms), and saves
 /// Resources/PlayerAvatars/&lt;name&gt;.prefab with PlayerAvatarRig. An "Idle" clip in the folder (a Mixamo animation,
 /// "FBX for Unity, Without Skin", file name containing "Idle") plays under the IK if there is one.
 /// Safe to run again: assets keep their GUIDs. Menu: InnerFrame > Multiplayer > Build Player Avatars.
@@ -41,6 +44,36 @@ public static class PlayerAvatarBuilder
         catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
     }
 
+    /// <summary>True if the Humanoid skeleton saved in the importer no longer matches the model's own bones: a mapped
+    /// bone is gone (renamed), or a bone below the hips sits more than 2 mm from where the saved skeleton has it (in
+    /// its parent). The FBX was re-exported with other bones, proportions or rest pose. Rotations aren't compared:
+    /// Unity's own setup turns bones (T-pose) when it saves the skeleton.</summary>
+    static bool StaleSkeleton(string fbx, HumanDescription hd)
+    {
+        if (hd.skeleton == null || hd.skeleton.Length == 0) return false;
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
+        if (model == null) return false;
+        var bones = model.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name).ToDictionary(g => g.Key, g => g.First());
+        // a mapped bone that isn't in the model any more (the Boy: Mixamo's mixamorig:* -> Unity names)
+        var missing = hd.human?.FirstOrDefault(h => !bones.ContainsKey(h.boneName)).boneName;
+        if (missing != null)
+        {
+            Debug.Log($"[PlayerAvatarBuilder] {fbx}: the saved Humanoid maps {missing}, which the model no longer has");
+            return true;
+        }
+        // the hips are left out: Unity moves the Humanoid root when it sets the avatar up
+        string hips = hd.human?.FirstOrDefault(h => h.humanName == "Hips").boneName;
+        float worst = 0f; string worstBone = "";
+        foreach (var s in hd.skeleton)
+        {
+            if (s.name == hips || !bones.TryGetValue(s.name, out var t) || t == model.transform) continue;
+            float d = (t.localPosition - s.position).magnitude;
+            if (d > worst) { worst = d; worstBone = s.name; }
+        }
+        Debug.Log($"[PlayerAvatarBuilder] {fbx}: saved Humanoid skeleton vs model, largest bone offset {worst * 1000f:F1} mm ({worstBone})");
+        return worst > 0.002f;
+    }
+
     static bool BuildOne(string name, string fbx, AnimatorController controller)
     {
         var importer = (ModelImporter)AssetImporter.GetAtPath(fbx);
@@ -61,6 +94,18 @@ public static class PlayerAvatarBuilder
         importer.clipAnimations = takes;
         importer.materialImportMode = ModelImporterMaterialImportMode.None;  // our own material, below
         importer.importCameras = importer.importLights = importer.importBlendShapes = false;
+        importer.isReadable = true;   // PlayerAvatarArmWeights copies the mesh; the game draws that copy, not this one
+        // A re-exported model with a new rest pose (the Girl: A-pose -> T-pose) must not keep the old Humanoid
+        // mapping in its .meta, whose skeleton is the old rest pose: clear it, and Unity maps it afresh by bone name.
+        if (StaleSkeleton(fbx, importer.humanDescription))
+        {
+            var hd = importer.humanDescription;
+            hd.human = new HumanBone[0];
+            hd.skeleton = new SkeletonBone[0];
+            importer.humanDescription = hd;
+            importer.autoGenerateAvatarMappingIfUnspecified = true;
+            Debug.Log($"[PlayerAvatarBuilder] {fbx}: rest pose changed since the Humanoid was set up: mapping it again");
+        }
         importer.SaveAndReimport();
 
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
@@ -93,8 +138,11 @@ public static class PlayerAvatarBuilder
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // the arms follow the controllers even off screen
 
         var material = Material(name);
+        Mesh forearms = null;
         foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
+            r.sharedMesh = PlayerAvatarArmWeights.Free(name, Dir, r, animator);   // the arms freed from the torso
+            forearms = PlayerAvatarArmWeights.Forearms(name, Dir, r, animator, BareForearms.Contains(name) ? BaseColor(name) : null);   // your own view of them
             r.sharedMaterials = Enumerable.Repeat(material, r.sharedMaterials.Length).ToArray();
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             r.updateWhenOffscreen = true;   // IK moves the hands outside the bind-pose bounds
@@ -105,6 +153,7 @@ public static class PlayerAvatarBuilder
         var headBone = animator.GetBoneTransform(HumanBodyBones.Head);
         rig.eyeHeight = headBone.position.y - go.transform.position.y + 0.08f;
         rig.eyeForward = 0.09f;
+        rig.forearms = forearms;
 
         // a long skirt (Skirt_* bones, the Girl): keep it clear of the legs
         bool skirt = go.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Skirt_Front_1");
@@ -115,6 +164,19 @@ public static class PlayerAvatarBuilder
         Object.DestroyImmediate(go);
         Debug.Log($"[PlayerAvatarBuilder] {prefabPath}: eyes at {rig.eyeHeight:F2} m, {avatar.humanDescription.human.Length} Humanoid bones");
         return true;
+    }
+
+    // bodies whose own first-person forearms show skin only, no sleeve or cuff. None now: the T-pose Girl's whole cuff
+    // (red frill and lace) reads as a sleeve end, while cutting to skin kept the lace (light and warm, so "skin") as shards.
+    static readonly string[] BareForearms = { };
+
+    // the base colour as a CPU copy (the imported texture isn't readable)
+    static Texture2D BaseColor(string name)
+    {
+        string file = $"{Dir}/Textures/{name}_BaseColor.jpg";
+        if (!File.Exists(file)) return null;
+        var tex = new Texture2D(2, 2);
+        return tex.LoadImage(File.ReadAllBytes(file)) ? tex : null;
     }
 
     static Material Material(string name)
@@ -128,11 +190,15 @@ public static class PlayerAvatarBuilder
         }
         string texPath = $"{Dir}/Textures/{name}_BaseColor.jpg";
         var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-        if (tex == null) Debug.LogWarning($"[PlayerAvatarBuilder] {texPath} missing: run Art/Source/Avatars/make_textures.py");
+        if (tex == null) Debug.LogWarning($"[PlayerAvatarBuilder] {texPath} missing: run Art/Source/Avatars/scripts/export_unity.py");
         mat.SetTexture("_BaseMap", tex);
         mat.SetColor("_BaseColor", Color.white);
         mat.SetFloat("_Smoothness", 0.15f);
         mat.SetFloat("_Metallic", 0f);
+        // both faces: the Tripo bodies are open at the sleeve ends, collars and cuffs, and a reaching arm shows the
+        // inside of its sleeve, which would otherwise be a hole through the body
+        mat.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+        mat.doubleSidedGI = true;
         EditorUtility.SetDirty(mat);
         return mat;
     }

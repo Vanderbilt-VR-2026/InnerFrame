@@ -12,7 +12,8 @@ namespace InnerFrame.CafeTerrace
     /// At Start it reads the layout from CT_Bootstrap (rigScale, VincentPose, PainterPose, the painting view), stands the
     /// frame beside Vincent, tells it where the painter stood and starts the steps around it (CT_FrameQuest), his
     /// hints on each release of the trigger (CT_FrameHints, CT_FrameVoice) and the chime (CT_FrameSounds). The first
-    /// release also brings the painting he holds out (CT_Parchment, out of the world until then).
+    /// release also brings the painting he holds out (CT_Parchment, out of the world until then). The sky is Cici's painted
+    /// night behind one switch (CT_NightSky, on Resources/CT_NightSky.prefab).
     /// Lengths are PLAYER metres, multiplied by the layout's rigScale here and nowhere else.
     /// </summary>
     public class CT_FrameBootstrap : MonoBehaviour
@@ -33,6 +34,8 @@ namespace InnerFrame.CafeTerrace
         public CT_Bootstrap Cafe { get; private set; }
         public CT_FrameCarry Frame { get; private set; }
         public CT_Parchment Parchment { get; private set; }
+        /// <summary>The sky's switch (CT_NightSky), as spawned from Resources/CT_NightSky.prefab. Null when that is missing.</summary>
+        public CT_NightSky NightSky { get; private set; }
         public CT_PerspectiveFrame Window { get; private set; }
         public CT_FrameQuest Quest { get; private set; }
         public CT_FrameSounds Sounds { get; private set; }
@@ -131,6 +134,9 @@ namespace InnerFrame.CafeTerrace
                 };
                 frame.Taken += voice.PrewarmHints;
             }
+            // the sky: Cici's painted night, and the frame's picture rendered against it, behind one switch on
+            // Resources/CT_NightSky.prefab (CT_NightSky). Unticked, it changes nothing.
+            NightSky = CT_NightSky.Spawn(cafe, Window, transform);
             return Frame = frame;
         }
 

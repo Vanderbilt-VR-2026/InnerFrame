@@ -147,6 +147,9 @@ namespace InnerFrame.CafeTerrace
                 ParchmentPrefab();
                 ParchmentInScene(null, null);
                 ParchmentInScene(0.8f, 0.9f);
+                NightSkyPrefab();
+                NightSkyInScene(null, null);
+                NightSkyInScene(0.8f, 0.9f);
                 OtherScene();
             }
             finally
@@ -1129,6 +1132,159 @@ namespace InnerFrame.CafeTerrace
             back = Back();
             Check(back <= 1f, at + $"stepped off the spot: back within a second ({back:F2} s)");
             quest.VincentPanel = null; UnityEngine.Object.DestroyImmediate(panel.gameObject);
+        }
+
+        // ------------------------------------------------------------------------------------------------ the night sky
+        // Cici's night.png (2026-12-09), copied byte for byte: its SHA-1 as it came, and its pixels
+        const string NightPngSha1 = "a49ae252c3babe0bcc040c755991409e3baddf7b";
+        const int NightPngWidth = 1402, NightPngHeight = 1122;
+
+        static string Sha1(string path)
+        {
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+                return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-", "").ToLowerInvariant();
+        }
+
+        static void NightSkyPrefab()
+        {
+            string full = Path.Combine(Path.GetDirectoryName(Application.dataPath), CT_FrameSetup.NightSkyPath);
+            var importer = AssetImporter.GetAtPath(CT_FrameSetup.NightSkyPath) as TextureImporter;
+            int sw = 0, sh = 0;
+            if (importer != null) importer.GetSourceTextureWidthAndHeight(out sw, out sh);
+            Check(File.Exists(full) && Sha1(full) == NightPngSha1 && sw == NightPngWidth && sh == NightPngHeight,
+                $"the sky is night.png as Cici made it, byte for byte (SHA-1 {(File.Exists(full) ? Sha1(full).Substring(0, 12) : "none")}…, {sw} x {sh})");
+            if (importer != null)
+            {
+                var android = importer.GetPlatformTextureSettings("Android");
+                Check(!importer.mipmapEnabled && importer.npotScale == TextureImporterNPOTScale.None && importer.wrapModeU == TextureWrapMode.Mirror
+                      && importer.wrapModeV == TextureWrapMode.Clamp && importer.sRGBTexture && importer.alphaSource == TextureImporterAlphaSource.None
+                      && importer.maxTextureSize >= Mathf.Max(sw, sh)
+                      && android.overridden && android.format == TextureImporterFormat.ASTC_4x4 && android.maxTextureSize >= Mathf.Max(sw, sh),
+                    $"its import: no mipmaps (the dome samples level 0), NPOT None (kept {sw} x {sh}), mirrored round in yaw, clamped in pitch; " +
+                    $"Android {android.format}, max {android.maxTextureSize}");
+            }
+            var skyNight = AssetImporter.GetAtPath(CT_FrameAssets.Root + "/Textures/CT_SkyNight.png") as TextureImporter;
+            if (skyNight != null)
+                log.Add($"INFO the dome's own night texture on Android (not overridden there, so automatic): {skyNight.GetAutomaticFormat("Android")}");
+
+            var night = Resources.Load<CT_NightSky>(CT_NightSky.PrefabName);
+            Check(night != null, $"the sky's switch resolves: Resources/{CT_NightSky.PrefabName}");
+            if (night == null) return;
+            string prefabPath = AssetDatabase.GetAssetPath(night.gameObject);
+            Check(night.useNightPng, $"THE SWITCH is ticked on the prefab ({prefabPath}): the painted night is the café's sky by default");
+            var texture = night.sky != null ? night.sky.GetTexture(CT_NightSky.NightTexId) : null;
+            string texturePath = texture != null ? AssetDatabase.GetAssetPath(texture) : "none";
+            var dependencies = AssetDatabase.GetDependencies(prefabPath, true);
+            Check(texturePath == CT_FrameSetup.NightSkyPath && dependencies.Contains(CT_FrameSetup.NightSkyPath) && dependencies.Contains(CT_FrameSetup.NightSkyMaterialPath)
+                  && dependencies.Contains(CT_FrameSetup.NightSkyPicturePath) && prefabPath.StartsWith(CT_FrameAssets.Root + "/Resources/"),
+                $"THE SKY TEXTURE IS REACHABLE IN A BUILD: the switch's material references {texturePath}, and it and the picture rendered against it " +
+                $"are among the dependencies of the prefab under Resources ({prefabPath}, {dependencies.Length} dependencies), loaded by Resources.Load");
+            var dome = AssetDatabase.LoadAssetAtPath<Material>(CT_FrameSetup.DomeMaterialPath);
+            Check(night.sky != null && dome != null && night.sky.shader == dome.shader && Mathf.Approximately(night.sky.GetFloat(CT_NightSky.NightTexAmountId), CT_FrameSetup.NightSkyAmount),
+                $"the switch's material is the dome's own shader ({(dome != null ? dome.shader.name : "none")}) with the night at amount {(night.sky != null ? night.sky.GetFloat(CT_NightSky.NightTexAmountId) : -1f)}");
+            var picture = night.framePicture;
+            var pictureImporter = picture != null ? AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(picture)) as TextureImporter : null;
+            var firstImporter = AssetImporter.GetAtPath(CT_FrameSetup.PaintingPath) as TextureImporter;
+            int pw = 0, ph = 0, fw = 0, fh = 0;
+            if (pictureImporter != null) pictureImporter.GetSourceTextureWidthAndHeight(out pw, out ph);
+            if (firstImporter != null) firstImporter.GetSourceTextureWidthAndHeight(out fw, out fh);
+            Check(picture != null && AssetDatabase.GetAssetPath(picture) == CT_FrameSetup.NightSkyPicturePath && pw == fw && ph == fh && pw > 0
+                  && pictureImporter.GetPlatformTextureSettings("Android").format == firstImporter.GetPlatformTextureSettings("Android").format,
+                $"the frame's picture against the night ({(picture != null ? AssetDatabase.GetAssetPath(picture) : "none")}, {pw} x {ph}) is the first one's size and import (CT_FramePainting.png, {fw} x {fh})");
+            // the code only: its comments name the files and what it leaves alone
+            string source = string.Join("\n", File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Application.dataPath), CT_FrameAssets.Root + "/Scripts/CT_NightSky.cs"))
+                .Select(l => l.IndexOf("//", StringComparison.Ordinal) is int c && c >= 0 ? l.Substring(0, c) : l));
+            // (its tooltips name CT_NightSky.png for whoever reads the Inspector; naming is not loading)
+            string[] loads = { "AssetDatabase", "UnityEditor", "RenderSettings", "Resources.Load<Texture", "Resources.Load(\"", "LoadImage", "File.Read", "UnityWebRequest" };
+            var found = loads.Where(source.Contains).ToArray();
+            Check(found.Length == 0 && source.Contains("Resources.Load<CT_NightSky>(PrefabName)"),
+                $"the switch's runtime code loads only its own prefab, no file by path, and touches no RenderSettings: the texture comes through the material only " +
+                $"({(found.Length == 0 ? "none of " + string.Join(", ", loads) : "found " + string.Join(", ", found))})");
+        }
+
+        static void NightSkyInScene(float? rigScale, float? worldScale)
+        {
+            var cafe = OpenCafe(rigScale, worldScale);
+            if (cafe == null) return;
+            string at = $"[rigScale {cafe.layout.rigScale}, worldScale {cafe.layout.worldScale}] ";
+            var domeT = cafe.World.Find("CT_Sky/Dome");
+            var dome = domeT != null ? domeT.GetComponent<MeshRenderer>() : null;
+            var stars = new[] { cafe.World.Find("CT_Sky/StarsSmall"), cafe.World.Find("CT_Sky/StarsMedium") }
+                .Select(t => t != null ? t.GetComponent<MeshRenderer>() : null).ToArray();
+            var hers = AssetDatabase.LoadAssetAtPath<Material>(CT_FrameSetup.DomeMaterialPath);
+            var herNight = hers != null ? hers.GetTexture(CT_NightSky.NightTexId) : null;
+            float herAmount = hers != null ? hers.GetFloat(CT_NightSky.NightTexAmountId) : -1f;
+            Check(dome != null && dome.sharedMaterial == hers && stars.All(s => s != null && s.enabled),
+                at + "before the frame's bootstrap: the dome draws with CT_Sky.mat itself, and both star fields are on");
+            if (dome == null || hers == null) return;
+            var windowMat = AssetDatabase.LoadAssetAtPath<Material>(CT_FrameSetup.WindowMaterialPath);
+
+            var boot = new GameObject(nameof(CT_FrameBootstrap)).AddComponent<CT_FrameBootstrap>();
+            boot.Spawn(cafe);
+            var night = boot.NightSky; var overlay = boot.Window != null ? boot.Window.overlay : null;
+            Check(night != null && overlay != null, at + "the bootstrap spawns the sky's switch, with the frame");
+            if (night == null || overlay == null) return;
+            string Guid(Texture t) => t != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(t)) : "none";
+            string nightGuid = AssetDatabase.AssetPathToGUID(CT_FrameSetup.NightSkyPath), pictureGuid = AssetDatabase.AssetPathToGUID(CT_FrameSetup.NightSkyPicturePath);
+            string firstGuid = AssetDatabase.AssetPathToGUID(CT_FrameSetup.PaintingPath);
+            string Short(string g) => g.Length > 8 ? g.Substring(0, 8) + "…" : g;
+            // every property of her shader but the night texture and its amount: as CT_Sky.mat has it
+            bool SameAsHers(Material m)
+            {
+                var sh = hers.shader;
+                if (m.shader != sh) return false;
+                for (int k = 0; k < sh.GetPropertyCount(); k++)
+                {
+                    string n = sh.GetPropertyName(k);
+                    if (n == CT_NightSky.NightTexId || n == CT_NightSky.NightTexAmountId) continue;
+                    switch (sh.GetPropertyType(k))
+                    {
+                        case UnityEngine.Rendering.ShaderPropertyType.Color:
+                        case UnityEngine.Rendering.ShaderPropertyType.Vector: if (hers.GetVector(n) != m.GetVector(n)) return false; break;
+                        case UnityEngine.Rendering.ShaderPropertyType.Float:
+                        case UnityEngine.Rendering.ShaderPropertyType.Range: if (hers.GetFloat(n) != m.GetFloat(n)) return false; break;
+                        case UnityEngine.Rendering.ShaderPropertyType.Texture:
+                            if (hers.GetTexture(n) != m.GetTexture(n) || hers.GetTextureScale(n) != m.GetTextureScale(n) || hers.GetTextureOffset(n) != m.GetTextureOffset(n)) return false; break;
+                    }
+                }
+                return true;
+            }
+
+            // ---- ticked (as the prefab is): the painted night on the dome, in a copy of her material; her stars on ----
+            var on = dome.sharedMaterial;
+            Check(night.On && on != hers && Guid(on.GetTexture(CT_NightSky.NightTexId)) == nightGuid && Mathf.Approximately(on.GetFloat(CT_NightSky.NightTexAmountId), 1f)
+                  && SameAsHers(on),
+                at + $"TICKED: the dome shows night.png ({Short(Guid(on.GetTexture(CT_NightSky.NightTexId)))}) at amount {on.GetFloat(CT_NightSky.NightTexAmountId)}, " +
+                $"in a copy of its own material: every other property of its shader (colours, eye, panel, dawn) as CT_Sky.mat has it");
+            Check(hers.GetTexture(CT_NightSky.NightTexId) == herNight && Mathf.Approximately(hers.GetFloat(CT_NightSky.NightTexAmountId), herAmount)
+                  && AssetDatabase.GetAssetPath(herNight).EndsWith("/CT_SkyNight.png") && Mathf.Approximately(herAmount, 0.5f),
+                at + $"CT_Sky.mat itself is untouched: still {herNight?.name} at {hers.GetFloat(CT_NightSky.NightTexAmountId)}");
+            Check(stars.All(s => s.enabled && s.gameObject.activeInHierarchy && s.GetComponent<MeshFilter>().sharedMesh != null),
+                at + "THE GENERATED STARS STAY ON with the painted night: StarsSmall and StarsMedium drawn (one layer where the frame looks; the painted ones are above 40 degrees)");
+            Check(overlay.sharedMaterial != windowMat && Guid(overlay.sharedMaterial.GetTexture(CT_NightSky.PictureId)) == pictureGuid && overlay.sharedMaterial.shader == windowMat.shader
+                  && overlay.sharedMaterial.renderQueue == windowMat.renderQueue,
+                at + $"TICKED: the frame's picture is the one rendered against the night ({overlay.sharedMaterial.GetTexture(CT_NightSky.PictureId)?.name}), in a copy of its own material");
+
+            // ---- unticked on the running switch: the very same materials back, nothing of the night left ----
+            night.useNightPng = false; night.Refresh();
+            Check(!night.On && dome.sharedMaterial == hers && overlay.sharedMaterial == windowMat && Guid(windowMat.GetTexture(CT_NightSky.PictureId)) == firstGuid
+                  && stars.All(s => s.enabled),
+                at + $"UNTICKED RESTORES THE OLD SKY: the dome draws with CT_Sky.mat itself ({hers.GetTexture(CT_NightSky.NightTexId)?.name} at {hers.GetFloat(CT_NightSky.NightTexAmountId)}), " +
+                $"the frame with its own material and first picture ({windowMat.GetTexture(CT_NightSky.PictureId)?.name}), the stars as they were");
+            night.useNightPng = true; night.Refresh();
+            Check(night.On && dome.sharedMaterial == on && overlay.sharedMaterial != windowMat && Guid(overlay.sharedMaterial.GetTexture(CT_NightSky.PictureId)) == pictureGuid,
+                at + "ticked again: the night and its picture are back (the same copies)");
+
+            // ---- a fresh café with the switch unticked from the start: nothing is touched at all ----
+            var fresh = OpenCafe(rigScale, worldScale);
+            if (fresh == null) return;
+            var freshDome = fresh.World.Find("CT_Sky/Dome").GetComponent<MeshRenderer>();
+            var off = UnityEngine.Object.Instantiate(Resources.Load<CT_NightSky>(CT_NightSky.PrefabName));
+            off.useNightPng = false;
+            off.Bind(fresh, null);
+            Check(!off.On && freshDome.sharedMaterial == hers,
+                at + "the switch unticked from the start: the dome keeps CT_Sky.mat itself; nothing is copied or changed");
+            UnityEngine.Object.DestroyImmediate(off.gameObject);
         }
 
         static void OtherScene()

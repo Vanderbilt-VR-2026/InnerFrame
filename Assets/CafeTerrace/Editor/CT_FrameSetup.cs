@@ -49,6 +49,17 @@ namespace InnerFrame.CafeTerrace.EditorTools
         public const float ParchmentWidth = 0.24f, ParchmentMargin = 0.015f, ParchmentDepth = 0.01f, ParchmentPictureZ = -0.002f;
         public static readonly Color ParchmentColour = new Color(0.86f, 0.80f, 0.66f);
 
+        // The sky (CT_NightSky): Cici's painted night, generated 2026-12-09 (night.png, copied byte for byte), on the dome
+        // CT_Bootstrap spawns, and the frame's picture rendered against it. Its material and its switch's prefab are ours;
+        // the dome's own material (CT_Sky.mat, made by CT_Setup) is read here, never written.
+        public const string NightSkyPath = CT_FrameAssets.Root + "/Textures/CT_NightSky.png";
+        public const string NightSkyPicturePath = CT_FrameAssets.Root + "/Textures/CT_FramePaintingNightSky.png";
+        public const string NightSkyMaterialPath = MaterialsDir + "/CT_NightSky.mat";
+        public const string NightSkyPrefabPath = CT_FrameAssets.Root + "/Resources/" + CT_NightSky.PrefabName + ".prefab";
+        public const string DomeMaterialPath = MaterialsDir + "/CT_Sky.mat";
+        public const float NightSkyAmount = 1f;      // the image carries its own top-to-bottom gradient: no blend with the dome's
+        public const int NightSkyMaxSize = 2048;     // 1402 x 1122 fits: not scaled
+
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Build Prefab")]
         public static void Build()
         {
@@ -79,8 +90,9 @@ namespace InnerFrame.CafeTerrace.EditorTools
             });
             BuildPrefab(frame, wires, picture);
             BuildParchment();
+            BuildNightSky();
             AssetDatabase.SaveAssets();
-            Debug.Log($"[CT Frame] prefab ready: {PrefabPath}, {ParchmentPrefabPath}");
+            Debug.Log($"[CT Frame] prefab ready: {PrefabPath}, {ParchmentPrefabPath}, {NightSkyPrefabPath}");
         }
 
         /// <summary>The painting's height on the parchment (player metres): ParchmentWidth times the original's
@@ -145,6 +157,52 @@ namespace InnerFrame.CafeTerrace.EditorTools
 
             PrefabUtility.SaveAsPrefabAsset(root, ParchmentPrefabPath);
             if (exists) PrefabUtility.UnloadPrefabContents(root); else UnityEngine.Object.DestroyImmediate(root);
+        }
+
+        /// <summary>The sky's switch: Resources/CT_NightSky.prefab (CT_NightSky) with our material (the dome's shader, the
+        /// night texture at amount 1) and the picture rendered against it, if it has been rendered. The switch itself is
+        /// left as it is on the prefab (ticked when the prefab is first made), so a rebuild never undoes someone's choice.</summary>
+        static void BuildNightSky()
+        {
+            if (!File.Exists(NightSkyPath)) throw new Exception($"[CT Frame] No {NightSkyPath}: copy night.png there first.");
+            ImportNightSky();
+            var dome = Load<Material>(DomeMaterialPath);
+            var sky = Material(NightSkyMaterialPath, dome.shader.name, m =>
+            {
+                m.CopyPropertiesFromMaterial(dome);   // the same dome as a preview; at run time only the two below are used
+                m.SetTexture(CT_NightSky.NightTexId, Load<Texture2D>(NightSkyPath));
+                m.SetFloat(CT_NightSky.NightTexAmountId, NightSkyAmount);
+            });
+            Texture2D picture = null;
+            if (File.Exists(NightSkyPicturePath)) { ImportPainting(NightSkyPicturePath); picture = Load<Texture2D>(NightSkyPicturePath); }
+            else Debug.LogWarning($"[CT Frame] No {NightSkyPicturePath} yet: with the switch on, run Render Picture in Play Mode, then Build Prefab again.");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(NightSkyPrefabPath));
+            bool exists = File.Exists(NightSkyPrefabPath);
+            var root = exists ? PrefabUtility.LoadPrefabContents(NightSkyPrefabPath) : new GameObject(CT_NightSky.PrefabName);
+            var night = Comp<CT_NightSky>(root);   // useNightPng: kept as found (its default, ticked, when made)
+            night.sky = sky;
+            night.framePicture = picture;
+            PrefabUtility.SaveAsPrefabAsset(root, NightSkyPrefabPath);
+            if (exists) PrefabUtility.UnloadPrefabContents(root); else UnityEngine.Object.DestroyImmediate(root);
+        }
+
+        /// <summary>night.png's import: as the dome's own night texture (no mipmaps: the dome samples level 0 only; mirrored
+        /// round in yaw), kept at its own 1402 x 1122 (NPOT None), and ASTC 4x4 on Android: the sky is seen magnified,
+        /// where 6x6 blocks would show.</summary>
+        public static void ImportNightSky()
+        {
+            AssetDatabase.Refresh();
+            var i = AssetImporter.GetAtPath(NightSkyPath) as TextureImporter;
+            i.textureType = TextureImporterType.Default; i.sRGBTexture = true; i.alphaSource = TextureImporterAlphaSource.None;
+            i.mipmapEnabled = false; i.filterMode = FilterMode.Bilinear;
+            i.wrapMode = TextureWrapMode.Clamp; i.wrapModeU = TextureWrapMode.Mirror;   // the mirrored repeat round the dome
+            i.npotScale = TextureImporterNPOTScale.None;
+            i.maxTextureSize = NightSkyMaxSize; i.textureCompression = TextureImporterCompression.CompressedHQ;
+            var android = i.GetPlatformTextureSettings("Android");
+            android.overridden = true; android.format = TextureImporterFormat.ASTC_4x4; android.maxTextureSize = NightSkyMaxSize;
+            i.SetPlatformTextureSettings(android);
+            i.SaveAndReimport();
         }
 
         public static void BuildBatch() => Build();
@@ -242,11 +300,12 @@ namespace InnerFrame.CafeTerrace.EditorTools
         }
 
         /// <summary>The picture's import settings. The picture itself, the layout's "painting" view from the painter's
-        /// own eye, is rendered in Play mode by CT_FramePicture.</summary>
-        public static void ImportPainting()
+        /// own eye, is rendered in Play mode by CT_FramePicture: the first one (PaintingPath) against the dome's own sky,
+        /// the other (NightSkyPicturePath) against the painted night. Both import the same way.</summary>
+        public static void ImportPainting(string path = PaintingPath)
         {
             AssetDatabase.Refresh();
-            var i = AssetImporter.GetAtPath(PaintingPath) as TextureImporter;
+            var i = AssetImporter.GetAtPath(path) as TextureImporter;
             i.textureType = TextureImporterType.Default; i.sRGBTexture = true; i.alphaSource = TextureImporterAlphaSource.None;
             i.mipmapEnabled = true; i.filterMode = FilterMode.Trilinear; i.wrapMode = TextureWrapMode.Clamp;
             i.npotScale = TextureImporterNPOTScale.None;   // keep the view's own proportions (1122 x 1402)

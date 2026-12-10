@@ -23,6 +23,10 @@ namespace InnerFrame.CafeTerrace.EditorTools
     ///
     /// Left out of the picture: the frame itself, every canvas (captions, hints, buttons) and the player's rig, which
     /// are not part of what the painter saw; and the view's own list (CT_Layout.shots: the stand-ins).
+    ///
+    /// Two skies, two pictures: it writes the picture of the sky it rendered against. With CT_NightSky's switch on
+    /// (Resources/CT_NightSky.prefab), Textures/CT_FramePaintingNightSky.png; with it off, Textures/CT_FramePainting.png.
+    /// After rendering the night one for the first time, Build Prefab again so the switch's prefab references it.
     /// Menu: Tools > InnerFrame > Cafe Terrace > Perspective Frame > Render Picture in Play Mode. Batch (no -quit: it
     /// exits by itself, 0 when the picture is written, 1 if not):
     ///   Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.EditorTools.CT_FramePicture.RenderBatch
@@ -37,6 +41,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
         const float Still = 1e-4f;                 // metres
 
         const string StageKey = "CT.FramePicture.stage", BatchKey = "CT.FramePicture.batch", FailedKey = "CT.FramePicture.failed";
+        const string PathKey = "CT.FramePicture.path";
         enum Stage { None, Rendering, Importing }
 
         static readonly Dictionary<int, Vector3> lastPositions = new Dictionary<int, Vector3>();
@@ -80,7 +85,7 @@ namespace InnerFrame.CafeTerrace.EditorTools
                         return;
                     case Stage.Importing:
                         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-                        CT_FrameSetup.ImportPainting();
+                        CT_FrameSetup.ImportPainting(SessionState.GetString(PathKey, CT_FrameSetup.PaintingPath));
                         Done(SessionState.GetBool(FailedKey, false) ? 1 : 0);
                         return;
                     default:
@@ -119,11 +124,16 @@ namespace InnerFrame.CafeTerrace.EditorTools
             var hidden = HideWhatThePainterDidNotSee();
             try { png = CT_Shots.RenderShot(cafe.layout, cafe.World, shot); }
             finally { foreach (var undo in hidden) undo(); }
-            bool changed = !File.Exists(CT_FrameSetup.PaintingPath) || !File.ReadAllBytes(CT_FrameSetup.PaintingPath).SequenceEqual(png);
-            if (changed) File.WriteAllBytes(CT_FrameSetup.PaintingPath, png);
+            // the picture of the sky it was rendered against: the painted night while CT_NightSky has it on the dome,
+            // else the dome's own (the first picture). So a render never overwrites the other sky's picture.
+            var night = UnityEngine.Object.FindAnyObjectByType<CT_FrameBootstrap>()?.NightSky;
+            string path = night != null && night.On ? CT_FrameSetup.NightSkyPicturePath : CT_FrameSetup.PaintingPath;
+            SessionState.SetString(PathKey, path);
+            bool changed = !File.Exists(path) || !File.ReadAllBytes(path).SequenceEqual(png);
+            if (changed) File.WriteAllBytes(path, png);
             Debug.Log($"[CT Frame] picture rendered in Play mode at game time {Time.time:F2} s (frame {Time.frameCount}), {actors.Length} crowd members " +
                       $"still for {Time.time - stillSince:F2} s, {hidden.Count} things left out; {shot.width} x {shot.height}; " +
-                      $"{(changed ? "written to" : "unchanged:")} {CT_FrameSetup.PaintingPath}");
+                      $"sky: {(night != null && night.On ? "the painted night (CT_NightSky on)" : "the dome's own")}; {(changed ? "written to" : "unchanged:")} {path}");
             Time.captureFramerate = 0;
             Now = Stage.Importing;
             EditorApplication.ExitPlaymode();

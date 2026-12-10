@@ -46,8 +46,11 @@ namespace InnerFrame.CafeTerrace
             Flow.askAfter = 0f;
             Flow.Over = () => finished;
             Flow.Ask = OpenChoice;
-            Flow.goldAfter = float.PositiveInfinity;   // the far end of this walk starts the gold
-            Flow.SetOff = SetOff;
+            Flow.goldAfter = 10f;   // seconds of walking, or the far end of this walk, whichever is first (was the far end only: about 22 s)
+            // He leads the visitor who chose Follow, as in the Bedroom and Starry Night: at their pace, waiting when they
+            // fall behind. Set as the flow sets off, not in MakeLead: the room's shared walk (StepRoomWalk) has no follower.
+            Flow.SetOff = () => { Lead.Visitor = () => Flow.View != null ? Flow.View : (Camera.main != null ? Camera.main.transform : null); SetOff(); };
+            Flow.CanContinueWalk = () => Lead == null || Lead.CanContinueWithVisitor();
             Flow.Offers = () => true;   // only once the visitor asks, at the finish plate or by joining him down the street
             Flow.Walk = dt => { StepLead(dt); return Lead.State == VG_LeadState.Arrived; };
             Flow.Stop = () => Lead.Hold();

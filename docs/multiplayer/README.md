@@ -56,13 +56,14 @@ modelled (a 6° dead zone).
 - **Hands near the chest:** a wrist inside the chest (an ellipse 17 cm wide each side and 14 cm deep in front of the
   spine, hips to shoulders, plus 3 cm) is moved straight out of it, and the elbows aim out and back, so hands held
   close together don't sink into the body.
-- **Hands on the controllers:** the hands follow each controller's **grip** pose (OpenXR `devicePosition` and
-  `deviceRotation`: the palm's centre, held by `ControllerGrip`), not the XR rig's **Left/Right Controller**, which
-  follows the **pointer** pose (the front tip of the controller, along the ray). Following the pointer, with a 30° tilt
-  on top, put the hands too far forward and bent them down at the wrist when the controllers were held out in front.
-  `ControllerGrip` turns the grip so its forward runs along the fingers and its up toward the thumb; the wrist sits
-  `wristBack` (7 cm) behind it, with `gripPitch` 0. While the grip isn't tracked, it follows the controller. On a
-  headset, if the hands still look tilted, tune `gripPitch` on the two prefabs in `Resources/PlayerAvatars`.
+- **Hands on the controllers:** each hand goes to the **position** of its controller's **grip** pose (OpenXR
+  `devicePosition`: the palm's centre) and points where the XR rig's **Left/Right Controller** does (the **pointer**
+  pose, along the ray); `ControllerGrip` puts the two together. The pointer's own position is the front tip of the
+  controller, too far forward for a hand. The grip's rotation is the handle's, not the hand's: its +Y points back
+  toward the wrist, and taking it for the fingers folded each hand into its own arm. The wrist sits `wristBack` (7 cm)
+  behind the palm, with `gripPitch` 0 (it was 30, which bent the hands down). While the grip isn't tracked, the
+  controller's position is used. On a headset, if the hands look tilted, tune `gripPitch` on the two prefabs in
+  `Resources/PlayerAvatars`.
 - **Walking:** from 0.35 m/s (thumbstick or on foot, full at 0.8 m/s) the arms stop following the controllers and
   swing at the sides, opposite each other, one swing per 1.1 m. A hand holding a shared object (a `NetworkGrabbable`
   this player holds, within 30 cm of that hand; or Almond Studio's brush, The Starry Night's lantern, sketchbook or page,
@@ -148,7 +149,7 @@ Unity -batchmode -projectPath . -executeMethod PlayerViewArmsTest.RunFromCommand
 ```
 
 For each body and four poses (hold, reach, wave, left controller off) it fails if a shown hand misses its controller
-by more than 15 cm or isn't full size, the head, hips or feet aren't folded under the chin, a shown upper arm isn't
+by more than 15 cm, bends more than 75° from its forearm or isn't full size, the head, hips or feet aren't folded under the chin, a shown upper arm isn't
 folded into its elbow (or its forearm isn't full size), the switched-off arm still
 shows, or the controller models aren't hidden (and back once the arms go). Pictures from the eyes (90° view) and from
 behind go to `Temp/PlayerViewArms` (or `VIEW_ARMS_OUT`). On a headset: look at your hands holding the controllers,

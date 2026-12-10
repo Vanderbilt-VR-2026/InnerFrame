@@ -28,7 +28,7 @@ public class PlayerAvatarRig : MonoBehaviour
     static readonly Quaternion RightHandTurn = Quaternion.Euler(0f, 0f, -90f);
     [Tooltip("The wrist sits this far behind the hand target's origin, along its forward axis (metres). The target is the controller's grip (ControllerGrip): its origin is the palm's centre.")]
     public float wristBack = 0.07f;
-    [Tooltip("Tilt of the hand against its target (degrees about its side axis; positive: fingers down). 0 for the grip pose (ControllerGrip), whose forward runs along the fingers. It was 30 for the pointer pose, which made the hands droop.")]
+    [Tooltip("Tilt of the hand against its target (degrees about its side axis; positive: fingers down). 0: the hand points where its controller does (ControllerGrip). It was 30, which made the hands droop.")]
     public float gripPitch = 0f;
 
     [Header("Hands and body")]

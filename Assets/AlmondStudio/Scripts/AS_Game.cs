@@ -9,6 +9,24 @@ namespace InnerFrame.AlmondStudio
     public enum AS_State { Arrive, ReadLetter, Invite, TakeBrush, Paint, Done }
 
     /// <summary>
+    /// How far one headset's visit has got, as the room shares it (AlmondLink, Assets/Script/Network), the way SN_Shared
+    /// shares The Starry Night. Every field only ever goes from false to true, so two merge by OR: a player who joins late
+    /// catches up, and one who leaves never takes the story backwards. The blossoms travel beside it, as bits.
+    /// </summary>
+    public struct AS_Shared
+    {
+        public bool letterTaken, windowOpen, brushTaken, done;
+
+        public static AS_Shared Merge(AS_Shared a, AS_Shared b) => new AS_Shared
+        {
+            letterTaken = a.letterTaken || b.letterTaken,
+            windowOpen = a.windowOpen || b.windowOpen,
+            brushTaken = a.brushTaken || b.brushTaken,
+            done = a.done || b.done,
+        };
+    }
+
+    /// <summary>
     /// The Almond Blossom act, blockout (step 1): arrive with the window shut and Vincent holding Theo's letter; open
     /// the window; take a brush; hold the trigger and follow a branch from its base to its tip while the branch is
     /// painted behind the stroke (the blossoms come in step 2). No fail state, no
@@ -66,6 +84,8 @@ namespace InnerFrame.AlmondStudio
 
         public void Begin()
         {
+            Started = true;
+            sharedLetter = false;
             ConnectTalk();
             ResetLines();
             WireBrush();
@@ -99,6 +119,7 @@ namespace InnerFrame.AlmondStudio
         void Enter(AS_State s)
         {
             State = s;
+            Painting = false;
             stateTime = 0f;
             DropHelp();   // that step is done: he stops telling you how
             idleFor = 0f;
@@ -113,6 +134,7 @@ namespace InnerFrame.AlmondStudio
                     break;
                 case AS_State.ReadLetter:
                     // the letter comes up in front of you: Theo's news; he stands happily from now on
+                    sharedLetter = true;
                     Pose(layout.vincentRestClip);
                     // the blurry sheet in his hand flies to you and grows; the words come in as it arrives
                     var cam = Camera.main;
@@ -137,7 +159,7 @@ namespace InnerFrame.AlmondStudio
                     Hint(layout.hintPickBrush);
                     break;
                 case AS_State.Paint:
-                    brushWasHeld = true;
+                    brushWasHeld = BrushInUse;
                     halfwaySaid = false;
                     Say(blossoms != null ? layout.lineSweep : layout.linePaint);
                     Hint(PaintHint);
@@ -166,6 +188,7 @@ namespace InnerFrame.AlmondStudio
         void Update()
         {
             if (leaving) { guides.HideBeam(); return; }   // the last look at the window: the story has ended
+            ApplyRoom();   // what the other players in the room did, through the same paths as your own
             bool held = Input != null && Input.TriggerHeld;   // the trigger's press, once per frame
             triggerPressed = held && !triggerWas && !SceneInputBlocked;
             triggerWas = held;
@@ -183,7 +206,7 @@ namespace InnerFrame.AlmondStudio
                     break;
                 case AS_State.ReadLetter:
                     // put it away: the trigger again (after a moment), or it closes by itself
-                    if ((stateTime > layout.letterMinSeconds && (letterView == null || letterView.Arrived) && TriggerPressed()) || stateTime > layout.letterMaxSeconds) Enter(AS_State.Invite);
+                    if ((stateTime > layout.letterMinSeconds && (letterView == null || letterView.Arrived) && TriggerPressed()) || stateTime > layout.letterMaxSeconds) CloseLetter();
                     break;
                 case AS_State.Invite:
                     // after his joy: he turns to the window, points at the tree, then turns back to you and asks
@@ -234,7 +257,8 @@ namespace InnerFrame.AlmondStudio
 
         void PaintStep(float dt)
         {
-            if (!BrushHeld || Input == null) { Active = -1; guides.HideBeam(); return; }
+            Painting = false;
+            if (!BrushHeld || Input == null) { Active = -1; OthersBeam(); return; }
 
             Ray aim;
             if (Input.AimsFromHead) { if (!Input.TryGetHeadAim(out aim)) return; }
@@ -259,17 +283,20 @@ namespace InnerFrame.AlmondStudio
             }
             else if (!trigger) Active = -1;
             guides.Beam(brushTip.position, end, trigger);
+            Painting = trigger; BeamEnd = end;
         }
 
         /// <summary>The Tripo tree: sweep the beam over the branches and the buds near it open.</summary>
         void SweepStep()
         {
-            if (!BrushHeld || Input == null) { guides.HideBeam(); return; }
+            Painting = false;
+            if (!BrushHeld || Input == null) { OthersBeam(); return; }
             Ray aim;
             if (Input.AimsFromHead) { if (!Input.TryGetHeadAim(out aim)) return; }
             else aim = new Ray(brushTip.position, brushTip.forward);
             bool trigger = Input.TriggerHeld && !SceneInputBlocked;
             guides.Beam(brushTip.position, aim.GetPoint(layout.beamLength), trigger);
+            Painting = trigger; BeamEnd = aim.GetPoint(layout.beamLength);
             if (!trigger) return;
             int n = blossoms.Paint(aim, layout.blossomBeamDegrees, layout.blossomBeamMetres);
             if (n > 0) Input.Haptic(0.15f, 0.04f);
@@ -320,6 +347,132 @@ namespace InnerFrame.AlmondStudio
         /// <summary>Called when the letter is picked (XRI select, or E on the desktop rig).</summary>
         public void TakeLetter() { if (State == AS_State.Arrive) letterTaken = true; }
 
+        // ------------------------------------------------------------------- shared with the room (AlmondLink)
+
+        /// <summary>Begin has run (AlmondLink waits for it).</summary>
+        public bool Started { get; private set; }
+        bool sharedLetter;
+        AS_Shared room;
+
+        /// <summary>This headset's visit, for the room (AlmondLink sends it).</summary>
+        public AS_Shared Progress => new AS_Shared
+        {
+            letterTaken = sharedLetter,
+            windowOpen = window != null && window.IsOpening,
+            brushTaken = State >= AS_State.Paint,
+            done = State == AS_State.Done,
+        };
+
+        /// <summary>
+        /// What the other players in the room have done (AlmondLink, every frame). Applied at the start of the next Update
+        /// through the same paths as this player's own actions, so Vincent says the same lines on every headset. Alone, or
+        /// outside a room, nothing calls this and the studio plays as before.
+        /// </summary>
+        public void ShareRoom(AS_Shared others) => room = AS_Shared.Merge(room, others);
+
+        /// <summary>Which blossoms are open here (AlmondLink sends them); false without the Tripo tree's blossoms.</summary>
+        public bool ReadBlossoms(int[] bits)
+        {
+            if (blossoms == null) return false;
+            blossoms.ReadOpen(bits);
+            return true;
+        }
+
+        /// <summary>Opens the blossoms another player opened (AlmondLink).</summary>
+        public void ShareBlossoms(int[] bits)
+        {
+            if (blossoms != null && blossoms.OpenFromRoom(bits) > 0 && State == AS_State.Paint && BrushFollowing) Input?.Haptic(0.05f, 0.02f);
+        }
+
+        void ApplyRoom()
+        {
+            var r = room;
+            if (r.done && State != AS_State.Done && State != AS_State.ReadLetter)   // the bloom waits while you read the letter
+            {
+                PutLetterAway();
+                if (window != null && !window.IsOpening) window.Open();
+                blossoms?.OpenAllInAWave(layout.blossomWaveSeconds);
+                Enter(AS_State.Done);
+                return;
+            }
+            // Theo's letter: it comes up for everyone with the one who took it; each player puts their own away (CloseLetter)
+            if (r.letterTaken && State == AS_State.Arrive && letterInHand != null) Enter(AS_State.ReadLetter);
+            // the window: Update's own check then moves Arrive / Invite on to TakeBrush
+            if (r.windowOpen && window != null && !window.IsOpening) window.Open();
+            if (r.brushTaken && State == AS_State.TakeBrush) Enter(AS_State.Paint);
+        }
+
+        /// <summary>You put the letter away: Vincent tells you his news and asks for your help. If another player has already
+        /// opened the window meanwhile, what he'd ask is done: straight on to the brush.</summary>
+        public void CloseLetter()
+        {
+            if (State != AS_State.ReadLetter) return;
+            if (window != null && window.IsOpening) { PutLetterAway(); Enter(AS_State.TakeBrush); }
+            else Enter(AS_State.Invite);
+        }
+
+        void PutLetterAway()
+        {
+            if (letterInHand != null) letterInHand.gameObject.SetActive(false);
+            if (letterView != null) letterView.Hide();
+        }
+
+        /// <summary>This player is painting with the brush now (the trigger held while holding it), and where the beam ends.</summary>
+        public bool Painting { get; private set; }
+        public Vector3 BeamEnd { get; private set; }
+
+        /// <summary>Another player holds the brush: this headset's copy follows theirs and can't be taken meanwhile.</summary>
+        public bool BrushFollowing { get; private set; }
+        bool othersPainting;
+        Vector3 othersBeamEnd;
+
+        /// <summary>Another player holds the brush (AlmondLink, every frame): ours goes where theirs is, with their beam.</summary>
+        public void FollowBrush(Vector3 position, Quaternion rotation, bool painting, Vector3 beamEnd)
+        {
+            if (brush == null) return;
+            if (!BrushFollowing)
+            {
+                BrushFollowing = true;
+                brush.enabled = false;   // XRI can't take it while they have it
+            }
+            brush.transform.SetPositionAndRotation(position, rotation);
+            othersPainting = painting;
+            othersBeamEnd = beamEnd;
+        }
+
+        /// <summary>They let go: it goes back to the sill, as yours does (AS_Bootstrap.ReturnBrush), and can be taken again.</summary>
+        public void StopFollowingBrush()
+        {
+            if (!BrushFollowing) return;
+            BrushFollowing = false;
+            othersPainting = false;
+            if (brush == null) return;
+            brush.enabled = true;
+            WireBrush();
+            brush.transform.SetPositionAndRotation(brushHome.position, brushHome.rotation);
+        }
+
+        /// <summary>Two players took the brush at the same moment and the other goes first: let go of it here.</summary>
+        public void DropBrushLocal()
+        {
+            BrushHand = null;
+            if (BrushHeldInEditor)
+            {
+                BrushHeldInEditor = false;
+                if (brush != null) brush.transform.SetParent(transform, true);
+            }
+            if (brush != null && brush.isSelected && brush.interactionManager != null)
+                brush.interactionManager.CancelInteractableSelection((UnityEngine.XR.Interaction.Toolkit.Interactables.IXRSelectInteractable)brush);
+            Painting = false;
+        }
+
+        /// <summary>Your hands are free: show the beam of whoever is painting with the brush, else none.</summary>
+        void OthersBeam()
+        {
+            if (BrushFollowing && othersPainting && brushTip != null) guides.Beam(brushTip.position, othersBeamEnd, true);
+            else guides.HideBeam();
+        }
+
         // ------------------------------------------------------------------------------------- the trigger on things
 
         /// <summary>
@@ -341,8 +494,8 @@ namespace InnerFrame.AlmondStudio
                     if (PointsAtWindow(ray)) { window.Open(); return true; }
                     return false;
                 case AS_State.TakeBrush:
-                case AS_State.Paint:   // let go of while painting: the trigger takes it again
-                    if (hand == null || brush == null || BrushHeld) return false;   // the Editor fallback has G
+                case AS_State.Paint:   // let go of, or its holder left the room: the trigger takes it
+                    if (hand == null || brush == null || BrushHeld || BrushFollowing) return false;   // the Editor fallback has G; another player has it
                     if (Vector3.Distance(hand.position, brush.transform.position) <= brushHandReach || PointsAt(ray, brush.transform.position) ||
                         (brushTip != null && PointsAt(ray, brushTip.position)))   // or at its top, under the arrow
                     {
@@ -837,9 +990,13 @@ namespace InnerFrame.AlmondStudio
         XRSimpleInteractable letterGrab;
 
         /// <summary>You are to take the brush: after the window opens, or when you let go of it while painting.</summary>
-        bool BrushWanted => (State == AS_State.TakeBrush || State == AS_State.Paint) && brush != null && !BrushHeld;
+        bool BrushWanted => (State == AS_State.TakeBrush || State == AS_State.Paint) && brush != null && !BrushInUse;
 
-        string PaintHint => blossoms != null ? layout.hintSweep : layout.hintFollow;
+        /// <summary>You hold the brush, or another player does (AlmondLink): then there is none for you to take.</summary>
+        bool BrushInUse => BrushHeld || BrushFollowing;
+
+        /// <summary>While painting: what to do with the brush, where to take it, or nothing while another player paints.</summary>
+        string PaintHint => BrushFollowing ? null : !BrushHeld ? layout.hintPickBrush : blossoms != null ? layout.hintSweep : layout.hintFollow;
 
         /// <summary>What he says if you don't do this step (null: nothing to do now).</summary>
         string HelpNow()
@@ -848,8 +1005,8 @@ namespace InnerFrame.AlmondStudio
             {
                 case AS_State.Arrive: return letterInHand != null ? layout.helpLetter : layout.helpWindow;
                 case AS_State.Invite: return invitePhase == 3 ? layout.helpWindow : null;
-                case AS_State.TakeBrush: return layout.lineTakeBrush;
-                case AS_State.Paint: return !BrushHeld ? layout.lineTakeBrush : blossoms != null ? layout.helpSweep : null;
+                case AS_State.TakeBrush: return BrushFollowing ? null : layout.lineTakeBrush;
+                case AS_State.Paint: return BrushFollowing ? null : !BrushHeld ? layout.lineTakeBrush : blossoms != null ? layout.helpSweep : null;
                 default: return null;   // reading the letter is left quiet; the hint says how to put it down
             }
         }
@@ -858,14 +1015,14 @@ namespace InnerFrame.AlmondStudio
         {
             if (State == AS_State.Paint)
             {
-                if (BrushHeld != brushWasHeld)
+                if (BrushInUse != brushWasHeld)
                 {
                     // let go of (it is back by the window, glowing) or taken again: the hint follows at once, his voice later
-                    brushWasHeld = BrushHeld;
+                    brushWasHeld = BrushInUse;
                     DropHelp();
                     idleFor = 0f;
                     helpSaid = 0;
-                    Hint(brushWasHeld ? PaintHint : layout.hintPickBrush);
+                    Hint(PaintHint);
                 }
                 if (blossoms != null && blossoms.Opened != openedSeen) { openedSeen = blossoms.Opened; idleFor = 0f; }
             }

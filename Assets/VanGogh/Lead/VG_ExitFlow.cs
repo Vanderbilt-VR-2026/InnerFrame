@@ -8,7 +8,7 @@ using UnityEngine;
 /// Back: the player menu's own way back, unchanged. Follow: the scene walks him (Walk, stepped here: true when the
 /// gold should begin), and the opening's gold (VG_GoldLight) rises then, or after goldAfter seconds of unpaused walking,
 /// hides him once full and stays through the load of `next`. If it clears without a scene change, he and the card
-/// come back. Each headset runs its own (he isn't networked). The scene steps it, so its tests' clock drives it.
+/// come back. Each headset runs its own (only the walks in the café and The Bedroom are shared: CafeLink, BedroomLink). The scene steps it, so its tests' clock drives it.
 /// </summary>
 public class VG_ExitFlow : MonoBehaviour
 {
@@ -19,6 +19,9 @@ public class VG_ExitFlow : MonoBehaviour
     public string next;
     public float askAfter = 3f, goldAfter = 5f, goldRise = VG_GoldLight.RiseSeconds;
     public Func<bool> Over, Ask, Saying, MenuOpen = () => PlayerMenu.ModalOpen || SceneFader.IsFading;
+    /// <summary>Whether he offers the way on once it is over (Explore Freely: not by himself). A scene where the visitor asks
+    /// for it, as with the café's Finish button, says yes.</summary>
+    public Func<bool> Offers = () => InnerFrame.Gallery.GalleryExperience.OffersGuidedExit;
     /// <summary>Follow: he sets off (SetOff), then one step of his walk (Walk: true when the gold should begin); Stop: he
     /// stops where he is (another scene change got there first).</summary>
     public Action SetOff, Stop;
@@ -55,7 +58,7 @@ public class VG_ExitFlow : MonoBehaviour
             case Beat.Waiting:
                 if (!Over()) { OverAt = -1f; return; }   // askAfter of it without a break (a line starting counts as one)
                 InnerFrame.Gallery.GalleryExperience.ReportStoryComplete(gameObject.scene.name);
-                if (!InnerFrame.Gallery.GalleryExperience.OffersGuidedExit) return;
+                if (!Offers()) return;
                 if (OverAt < 0f) OverAt = Clock;
                 if (Clock - OverAt < askAfter) return;
                 Now = Beat.Asking;

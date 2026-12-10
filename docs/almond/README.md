@@ -6,7 +6,7 @@ Vincent's studio at the asylum in Saint-Rémy, February 1890, built in 3D after 
 Museum). A letter from Theo has just arrived: Jo has had a boy, named Vincent after him. Vincent asks you to help
 him paint the almond tree outside the window for the baby's room; you open the window, take a brush and paint the
 tree into bloom. At the end he turns to his easel, where *Almond Blossom* appears, and a card tells what became of
-it. No fail state, no timer; one player is enough.
+it. No fail state, no timer; one player is enough, and a second can play it with you (see "Two players").
 
 ## How to open it
 
@@ -122,6 +122,42 @@ painting and the petals); `skyTiles`, `skyTint`; `endEaselDelay`, `endPainting*`
 painting, the S02 arrival concept, the S03 turned-round concept); **C** lays that view's picture over it, half
 see-through (**[** and **]** change how much). Pictures in `Textures/Reference/`.
 
+## Two players
+
+Set up like The Starry Night (`docs/starry-night/README.md` → Two players): nothing in the scene. `NetworkSession`
+joins `InnerFrame_AlmondStudio` by itself and spawns your avatar. What the studio shares is done by **`AlmondLink`**
+(`Assets/Script/Network/`), one more component on each avatar beside `StarryNightLink`:
+
+- **The story.** Each player sends how far their visit has got (`AS_Game.Progress`: the letter taken, the window open,
+  the brush taken, the tree in bloom). Each headset merges everyone else's into its own game
+  (`AS_Game.ShareRoom`, applied at the start of its `Update`), which plays it through the same paths as its own
+  player's actions, so Vincent says the same lines on every headset:
+  - one player takes Theo's letter: it comes up in front of everyone, and each player puts their own away. The bloom
+    waits for anyone still reading; someone who closes theirs after the window is open goes straight on to the brush;
+  - one player opens the window: it opens for everyone, and everyone moves on to the brush;
+  - the tree blooms for everyone when the player with the brush finishes, and each headset then plays its own ending
+    (the easel, the film in Follow Vincent mode, the way out).
+  Progress only ever grows and each player re-sends what it has merged, so a late joiner catches up and a leaver
+  takes nothing with it.
+- **The blossoms.** Which buds are open, as bits (`AS_Blossoms.ReadOpen` / `OpenFromRoom`). Every headset builds the
+  same blossoms in the same order from the tree's seed, so a bud one player's beam opens opens on every headset.
+- **The brush.** There is one. Whoever holds it sends where it is, and its beam while they paint (`AS_Game.Painting`,
+  `BeamEnd`); everyone else's copy follows it, shows that beam, and can't be taken meanwhile (`AS_Game.FollowBrush`).
+  If two players take it at the same moment, the lower player number keeps it. Let go, it goes back to the sill on
+  every headset, and anyone can take it up and paint on. While another player has it, it doesn't glow for you and
+  Vincent doesn't ask you to take it.
+- **Leaving** is each player's own. Someone who goes back to the Gallery early sees the tree bloom for their last look
+  (`AS_Game.Leave`); those still painting don't, and the brush returns to the sill for them.
+
+Alone, or outside a room, nothing calls `ShareRoom` and the studio plays as before. Asking Vincent (hold B) is shared
+by `VincentLink`, as in every scene.
+
+**Check with two Editors** (two copies of the project on one machine, both with the team's
+`PhotonAppSettings.asset`): `-executeMethod AlmondRoomTest.RunFromCommandLine` in each, one with `ALMOND_ROLE=lead`
+(plays the story: the letter, the window, the brush, a few blossoms, the bloom) and one with `ALMOND_ROLE=follow`
+(watches). Add `ALMOND_CASE=leave` to both to check leaving early instead.
+Both log `[AlmondRoom]` lines and exit 0 on PASS.
+
 ## Facts and ours
 
 - **From the record:** *Window in the Studio* (1889); Theo's letter of 31 January 1890 announcing the birth of
@@ -138,6 +174,12 @@ see-through (**[** and **]** change how much). Pictures in `Textures/Reference/`
 - [V] `bash scripts/ci-local.sh`: PASS on this branch (14 Nov 2026).
 - [V] Every GUID the Almond Studio scene, prefab, materials and controller use resolves to a committed `.meta` or
   to Unity/URP (checked 14 Nov on `340447a`); the tree is no longer a missing prefab.
+- [V] Two players, two Editors on one Mac (9 Dec 2026, branch `sonya/almond-sync`): `AlmondRoomTest` passed both roles,
+  in both cases. Playing through: the watching copy went Arrive > ReadLetter > TakeBrush > Paint > Done, kept
+  its letter up until it closed it itself, its brush followed the other's and couldn't be taken, the buds opened on it, and its brush went back to the sill. Leaving
+  early: the painter left for the Gallery with 30 of 306 blossoms open; the watcher stayed at Paint with the same 30,
+  the brush on the sill and free. Not tried: a late joiner, two players taking the brush at once, taking the brush up
+  with the trigger after its holder left, the ending film with two players, two headsets.
 - [I] Not yet opened from a clean worktree.
 - [I] Never built for or tested on a Quest. The controller fixes of 15 Nov (trigger on the letter, window and brush;
   solid casement colliders) were written without a compiler or a headset.
@@ -158,10 +200,12 @@ see-through (**[** and **]** change how much). Pictures in `Textures/Reference/`
 8. On arrival the arrow points right, to Vincent, and glides over the letter as you turn (comfortable?). The letter and
    the brush by the window: the gold outline and arrow are clear and steady (no shimmer); they go
    when you take it; the brush's come back if you let go. Wait 12 s at each step: Vincent says what to do, in his voice.
+9. Two headsets in the studio: one takes the letter (both read it; each closes their own), the other opens the window, one paints while the
+   other watches the brush and its beam; the buds open on both; both see the bloom and hear the same lines.
 
 ## Next steps
 
 1. Reduce the chest, sill still life and paint box for Quest (Tripo retopology, as for the tree and casement).
 2. A clean-worktree check and a Quest build.
 3. The Gallery after the act (Transition 5, with Cici): an empty frame that *Almond Blossom* fills when you come back.
-4. The optional second player (with Sonya).
+4. Two players on two headsets (see "Two players"; checked with two Editors only).

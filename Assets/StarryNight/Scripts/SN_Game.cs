@@ -190,18 +190,18 @@ namespace InnerFrame.StarryNight
         public void Begin()
         {
             Started = true;
-            locallyWokenStars = 0;
+            starsTouchedHere.Clear();
             Clock = 0f;
             if (page != null) page.gameObject.SetActive(false);
             Enter(SN_State.Arrive);
         }
 
-        int locallyWokenStars;
+        readonly HashSet<SN_Star> starsTouchedHere = new HashSet<SN_Star>();
         bool arrivalTitleShown;
 
         void LateUpdate()
         {
-            if (!arrivalTitleShown && locallyWokenStars >= PaintingArrivalTitle.RequiredPaintingStrokes)
+            if (!arrivalTitleShown && starsTouchedHere.Count >= PaintingArrivalTitle.RequiredPaintingStrokes)
                 arrivalTitleShown = PaintingArrivalTitle.TryShow("StarryNightArrivalTitle", Head);
         }
 
@@ -464,9 +464,9 @@ namespace InnerFrame.StarryNight
         void TryWake(Ray aim)
         {
             var star = sky.FindStar(aim, layout.aimAssistDeg);
-            if (star == null || star.IsWoken) return;
+            // Each visitor can touch a star once, including one already lit by someone else.
+            if (star == null || !starsTouchedHere.Add(star) || star.IsWoken) return;
             WakeStar(star);
-            locallyWokenStars++;
             soundscape?.OnLocalStarWoken(star);
         }
 

@@ -117,6 +117,7 @@ public class VG_DialogueUI : MonoBehaviour
         var eye = Head != null ? Head : Camera.main != null ? Camera.main.transform : null;
         bool available = eye && SpeakerAnchor && AskVincent && AskVincent.isActiveAndEnabled
             && !AskVincent.ConversationActive && !AskVincent.IsBusy && string.IsNullOrEmpty(AskVincent.BlockedBy)
+            && !(AskVincent.dialogueUI == null && hintShown)
             && !ChoiceVisible && !HintDismissed && !IsSpeaking && !words.gameObject.activeSelf
             && !(Voice && Voice.isPlaying) && !PlayerMenu.ModalOpen && !SceneFader.IsFading && !PaintingArrivalTitle.Visible;
         if (available)

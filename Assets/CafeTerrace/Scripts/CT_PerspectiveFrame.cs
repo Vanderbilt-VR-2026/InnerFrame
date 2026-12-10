@@ -287,8 +287,6 @@ namespace InnerFrame.CafeTerrace
             {
                 Destroy(frameTitle.gameObject);
                 frameTitle = null;
-                pictureHold = 0f;
-                arrivalTitleShown = false;
             }
         }
 

@@ -106,6 +106,7 @@ public sealed class PaintingArrivalTitle : MonoBehaviour
         const float fadeIn = .45f, hold = 3.4f, fadeOut = .7f;
         for (float time = 0f; time < fadeIn + hold + fadeOut; time += Time.unscaledDeltaTime)
         {
+            if (PlayerMenu.ModalOpen) break;
             float blend = Mathf.Min(time / fadeIn, (fadeIn + hold + fadeOut - time) / fadeOut);
             group.alpha = Mathf.SmoothStep(0f, 1f, blend);
             yield return null;

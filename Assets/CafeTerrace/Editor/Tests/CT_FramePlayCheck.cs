@@ -213,8 +213,10 @@ namespace InnerFrame.CafeTerrace
                 if (w.PlantedCorrect) right++;
                 // 2026-12-10: it was PlantedCorrect == want (30 degrees off was scored wrong). Position only: right at every
                 // heading; the planted view still asks the face turned his way
-                Check(w.PlantedCorrect && w.ViewingPlanted == want,
-                    at + $"scored right (position only){(want ? ", and looked through from where he stood" : "; the face turned 30 degrees away, the planted view does not show")} (PlantedCorrect {w.PlantedCorrect}, ViewingPlanted {w.ViewingPlanted}; hint {quest.Hint})");
+                // 2026-12-10: it was ViewingPlanted == want. The picture now shows for every right plant; the face decides only
+                // LookingThroughPlanted (Vincent's hint)
+                Check(w.PlantedCorrect && w.ViewingPlanted && w.LookingThroughPlanted == want,
+                    at + $"scored right (position only){(want ? ", and looked through from where he stood" : "; the face turned 30 degrees away: the picture shows, but not as looked through (his hint may come back)")} (PlantedCorrect {w.PlantedCorrect}, ViewingPlanted {w.ViewingPlanted}; hint {quest.Hint})");
             }
             Check(right == Offsets.Length, $"of {Offsets.Length} let-go plants on his spot, all are scored right, position only (2026-12-10; it was the 3 within 10 degrees of his heading): {right}");
 

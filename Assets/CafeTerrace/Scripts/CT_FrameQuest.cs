@@ -462,7 +462,7 @@ namespace InnerFrame.CafeTerrace
         {
             var panel = VincentPanel;
             if (panel == null || frame == null) return;
-            if (frame.Carry.Held || frame.ViewingPlanted)
+            if (frame.Carry.Held || frame.LookingThroughPlanted)
             {
                 if (!panel.HintDismissed) { panel.DismissHint(); VincentHintPutAway = true; }   // closed already by the visitor: theirs, left alone
             }

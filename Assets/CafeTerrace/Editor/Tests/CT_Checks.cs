@@ -682,13 +682,14 @@ namespace InnerFrame.CafeTerrace
             Check(w.PlantedCorrect && w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f && !w.Looking && !carry.Held,
                 at + "PLANTED RIGHT, THE VISITOR IN THE DISC facing his way: the full picture and the gold edge, though nobody holds it or the trigger" + Seen());
             Stand(away, hisYaw);
-            Check(!w.ViewingPlanted && !w.overlay.enabled && w.OverlayAlpha == 0f && w.EdgeStrength == 0f, at + "PLANTED, THE VISITOR OUTSIDE THE DISC: no picture" + Seen());
+            // 2026-12-10 (Cici, the payoff not conditional): it was "PLANTED, THE VISITOR OUTSIDE THE DISC: no picture"
+            Check(w.ViewingPlanted && !w.LookingThroughPlanted && w.overlay.enabled && w.OverlayAlpha == 1f && w.EdgeStrength == 1f, at + "PLANTED RIGHT, THE VISITOR OUTSIDE THE DISC: the picture stays (not looking through it, for his hint)" + Seen());
             Stand(spot + heading * Vector3.right * (w.foundRadius - 0.02f) * m, hisYaw);
             Check(w.ViewingPlanted && w.overlay.enabled && w.OverlayAlpha == 1f, at + "planted, the visitor just inside foundRadius: the picture" + Seen());
             Stand(spot + heading * Vector3.right * (w.foundRadius + w.leaveMargin + 0.03f) * m, hisYaw);
-            Check(!w.ViewingPlanted && !w.overlay.enabled, at + "planted, just outside it: gone" + Seen());
+            Check(w.ViewingPlanted && !w.LookingThroughPlanted && w.overlay.enabled, at + "planted, just outside it: the picture stays (it was \"gone\")" + Seen());
             Stand(spot, hisYaw + w.foundYawDegrees + w.leaveYawMargin + 3f);
-            Check(!w.ViewingPlanted && !w.overlay.enabled, at + "planted, on the spot but the face turned away from his heading: no picture" + Seen());
+            Check(w.ViewingPlanted && !w.LookingThroughPlanted && w.overlay.enabled, at + "planted, on the spot but the face turned away from his heading: the picture stays (it was \"no picture\")" + Seen());
             Stand(spot, hisYaw - w.foundYawDegrees + 2f);
             Check(w.ViewingPlanted && w.overlay.enabled, at + "on the spot, the face a little off his heading but within foundYawDegrees: the picture" + Seen());
             Stand(away, hisYaw); Stand(spot, hisYaw); Stand(away, hisYaw); Stand(spot, hisYaw);
@@ -924,7 +925,7 @@ namespace InnerFrame.CafeTerrace
                 at + "planted right and looked through from the spot (D): his hint stays away, so it is not snapped over the opening; ours shows");
             Stand(away, hisYaw);
             back = Back();
-            Check(!w.ViewingPlanted && back <= 1f, at + $"stepped off the spot, no longer looking through it: his hint is back within a second ({back:F2} s)");
+            Check(!w.LookingThroughPlanted && w.ViewingPlanted && back <= 1f, at + $"stepped off the spot, no longer looking through it (the picture stays): his hint is back within a second ({back:F2} s; it asked !ViewingPlanted)");
             carry.Take(); Hold(spot + heading * Vector3.forward * 1.6f * m, 0f);   // 1.6 m: 1.0 was wrong until PlantRadius (1 m), 2026-12-10
             planted = carry.TryPlant();
             back = Back();

@@ -24,6 +24,8 @@ namespace InnerFrame.PaintedBedroom
             bool headset = XRSettings.isDeviceActive;
             if (xrRig != null) xrRig.SetActive(headset);
             if (desktopRig != null) desktopRig.SetActive(!headset || xrRig == null);
+            // the desktop walker starts where it is placed; a headset's player stands wherever they are in their own room
+            if (headset && xrRig != null) gameObject.AddComponent<PaintedBedroomArrival>().rig = xrRig;
         }
     }
 }

@@ -17,11 +17,13 @@ namespace InnerFrame.CafeTerrace.EditorTools
     /// </summary>
     public static class CT_FrameSetup
     {
-        // The prop, as Tools~/make_perspective_frame.py builds it (player metres). CT_Checks compares these with the mesh.
-        public const float OpeningWidth = 0.24f, OpeningHeight = 0.32f, Bar = 0.04f, Depth = 0.03f;
+        // The prop, as Tools~/clean_perspective_frame.py makes it from Cici's Tripo model (player metres); Depth, LegLength
+        // and SpikeLength are measured on that mesh by the script, which stops if they disagree with it. CT_Checks
+        // compares these with the mesh.
+        public const float OpeningWidth = 0.24f, OpeningHeight = 0.32f, Bar = 0.04f, Depth = 0.0508f;
         // LegLength places the plant anchor (the spike tips) and the leg colliders: it must be the script's LEG_LENGTH, or the
         // planted frame floats or sinks while its mesh says otherwise
-        public const float LegLength = 1.38f, LegThickness = 0.032f, SpikeLength = 0.08f;
+        public const float LegLength = 1.3722f, LegThickness = 0.032f, SpikeLength = 0.0878f;
         public const float OverlayZ = -0.005f, WiresZ = 0f;    // the overlay is the nearer of the two to the holder
         public const int OverlayQueue = 3000, WiresQueue = 3001;   // set, not left to sorting: the wires are drawn over the picture
         public static readonly Color WiresTint = new Color(0.80f, 0.76f, 0.70f, 0.90f);   // a warm grey
@@ -66,7 +68,8 @@ namespace InnerFrame.CafeTerrace.EditorTools
             CT_FrameAssets.Build();
             var frame = Material(FrameMaterialPath, "InnerFrame/CafeTerrace/Painted", m =>
             {
-                // the colour and a fixed soft light are in the vertices (make_perspective_frame.py), as the set's are
+                // Tripo's colour in the texture, a fixed light baked into the vertices (clean_perspective_frame.py), as the set's
+                m.SetTexture("_BaseMap", Load<Texture2D>(CT_FrameAssets.ModelTexturePath));
                 m.SetFloat("_VertexLight", 1f); m.SetFloat("_LightRange", 4f); m.SetFloat("_TexGain", 1f);
                 m.SetFloat("_Saturation", 1f); m.SetFloat("_Cull", (float)CullMode.Back); m.SetColor("_Tint", Color.white);
             });

@@ -1,4 +1,15 @@
-"""The perspective frame of the Cafe Terrace ("The Little Window"): a wooden frame on two legs with iron spikes.
+"""SUPERSEDED on 2026-12-09 (commit 14) by Cici's Tripo model, cleaned and fitted by clean_perspective_frame.py.
+
+Kept as the fallback if that swap is reverted, and because it still documents what the frame must be: the three
+invariants (the opening exactly 24 x 32 cm, portrait; the origin at its centre; +Z out through it, away from the
+holder) and the leg length (planted, the opening's centre 1.66 above the spike tips: why, at LEG_LENGTH below).
+Reverting is not running this alone. It writes the same Models/CT_PerspectiveFrame.fbx, but the swap also changed
+CT_FrameSetup (Depth 0.03 -> 0.0508, LegLength 1.38 -> 1.3722, SpikeLength 0.08 -> 0.0878) and gave the frame's
+material the Tripo texture: revert commit 14 as a whole. Known: commit 9 found this model's light, meant for the
+holder's side, on its +Z faces in Unity; commit 14's probe found those lit faces turned towards -Z by their winding,
+so its triangles look wound inward (not taken further).
+
+The perspective frame of the Cafe Terrace ("The Little Window"): a wooden frame on two legs with iron spikes.
 
 Writes Assets/CafeTerrace/Models/CT_PerspectiveFrame.fbx. Nothing is modelled by hand: change a number below, run again.
 

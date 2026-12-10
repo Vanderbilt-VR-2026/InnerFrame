@@ -1327,8 +1327,8 @@ namespace InnerFrame.CafeTerrace
 
         static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
-        /// <summary>The model against the prefab, measured from the mesh itself (Tools~/make_perspective_frame.py builds it;
-        /// CT_FrameSetup copies its lengths). The plant anchor, the leg colliders and the opening quads are placed from
+        /// <summary>The model against the prefab, measured from the mesh itself (Tools~/clean_perspective_frame.py makes it
+        /// from Cici's Tripo model; CT_FrameSetup copies its lengths). The plant anchor, the leg colliders and the opening quads are placed from
         /// CT_FrameSetup's constants, so a mesh re-exported with other lengths, and those constants left alone, would
         /// stand the frame in the ground or above it while every check on the prefab alone still passed.</summary>
         static void Model(Transform root, CT_FrameCarry carry)
@@ -1370,6 +1370,39 @@ namespace InnerFrame.CafeTerrace
             float bMin = bars.Min(p => p.z), bMax = bars.Max(p => p.z), zMin = v.Min(p => p.z), zMax = v.Max(p => p.z);
             Check(Mathf.Abs(bMax - bMin - CT_FrameSetup.Depth) < Mm && Mathf.Abs(zMax + zMin) < Mm,
                 $"the bars are {(bMax - bMin) * 100f:F1} cm deep along z, the mesh centred on 0 ({zMin:F4} to {zMax:F4}), and the rays above go along z: the opening looks along the frame's Z");
+
+            // the side the holder sees (-Z) is the brighter one, as the eye gets it: the texture times the light baked into
+            // the vertices (CT_Painted.shader: colour^2 x _LightRange), area-weighted over the triangles facing each way.
+            // Commit 9 found the scripted frame lit on +Z. The Tripo texture's own shading is a little brighter on its
+            // back, which the 180-degree turn (brackets to the holder) puts on +Z: the baked light has to outweigh it.
+            var cols = mesh.colors; var uvs = mesh.uv;
+            var frameMat = model.GetComponent<MeshRenderer>().sharedMaterial;
+            var tex = new Texture2D(2, 2);
+            bool texRead = File.Exists(CT_FrameAssets.ModelTexturePath) && tex.LoadImage(File.ReadAllBytes(CT_FrameAssets.ModelTexturePath));
+            if (cols.Length != v.Length || uvs.Length != v.Length || !texRead || frameMat == null)
+                Check(false, $"the holder's side is the brighter: the mesh has colours {cols.Length}, uvs {uvs.Length} of {v.Length}; texture read {texRead}; material {frameMat}");
+            else
+            {
+                float range = frameMat.GetFloat("_LightRange");
+                double aHolder = 0, sHolder = 0, aAway = 0, sAway = 0;
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    var cr = Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]);
+                    float area = cr.magnitude * 0.5f;
+                    if (area < 1e-12f || Mathf.Abs(cr.z) < 0.5f * cr.magnitude) continue;
+                    float seen = 0f;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var c = cols[t[i + k]]; var uv = uvs[t[i + k]];
+                        var albedo = tex.GetPixelBilinear(uv.x, uv.y).linear;
+                        seen += (albedo.r * c.r * c.r * 0.2126f + albedo.g * c.g * c.g * 0.7152f + albedo.b * c.b * c.b * 0.0722f) * range / 3f;
+                    }
+                    if (cr.z < 0f) { aHolder += area; sHolder += area * seen; } else { aAway += area; sAway += area * seen; }
+                }
+                float holder = (float)(sHolder / Math.Max(aHolder, 1e-12)), away = (float)(sAway / Math.Max(aAway, 1e-12));
+                Check(holder > away, $"the holder's side (-Z) is the brighter, texture times baked light: {holder:F4} against {away:F4} on +Z (area-weighted over {aHolder * 1e4:F0} and {aAway * 1e4:F0} cm2 of faces)");
+            }
+            UnityEngine.Object.DestroyImmediate(tex);
         }
 
         /// <summary>The distance between two axis-aligned boxes; 0 when they touch or overlap.</summary>

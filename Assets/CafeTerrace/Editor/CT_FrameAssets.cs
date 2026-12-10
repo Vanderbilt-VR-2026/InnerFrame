@@ -7,9 +7,10 @@ using UnityEngine;
 namespace InnerFrame.CafeTerrace.EditorTools
 {
     /// <summary>
-    /// The perspective frame's two source assets ("The Little Window"): draws the wire texture, and sets the import
-    /// settings of the texture and of the model (Models/CT_PerspectiveFrame.fbx, written by
-    /// Assets/CafeTerrace/Tools~/make_perspective_frame.py in Blender). Nothing is set by hand in the Inspector.
+    /// The perspective frame's source assets ("The Little Window"): draws the wire texture, and sets the import
+    /// settings of the wires, of the model (Models/CT_PerspectiveFrame.fbx) and of its texture
+    /// (Textures/CT_PerspectiveFrame.png), both written from Cici's Tripo model by
+    /// Assets/CafeTerrace/Tools~/clean_perspective_frame.py in Blender. Nothing is set by hand in the Inspector.
     /// Menu: Tools > InnerFrame > Cafe Terrace > Perspective Frame > Make Assets. Running it twice changes nothing.
     /// Batch: Unity -batchmode -projectPath . -executeMethod InnerFrame.CafeTerrace.EditorTools.CT_FrameAssets.BuildBatch -quit
     /// </summary>
@@ -30,6 +31,8 @@ namespace InnerFrame.CafeTerrace.EditorTools
         public const string Root = "Assets/CafeTerrace";
         public const string WiresPath = Root + "/Textures/VG_FrameWires.png";
         public const string ModelPath = Root + "/Models/CT_PerspectiveFrame.fbx";
+        public const string ModelTexturePath = Root + "/Textures/CT_PerspectiveFrame.png";   // Tripo's base colour, at 1024
+        public const int ModelTextureMaxSize = 1024;
 
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Perspective Frame/Make Assets")]
         public static void Build()
@@ -38,9 +41,10 @@ namespace InnerFrame.CafeTerrace.EditorTools
             AssetDatabase.Refresh();
             ImportWires();
             ImportModel();
+            ImportModelTexture();
             AssetDatabase.SaveAssets();
             var mesh = AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<Mesh>().FirstOrDefault();
-            if (mesh == null) throw new Exception($"[CT Frame] No mesh in {ModelPath}. Run Assets/CafeTerrace/Tools~/make_perspective_frame.py in Blender first.");
+            if (mesh == null) throw new Exception($"[CT Frame] No mesh in {ModelPath}. Run Assets/CafeTerrace/Tools~/clean_perspective_frame.py in Blender first.");
             Debug.Log($"[CT Frame] assets ready: {WiresPath} {WiresWidth} x {WiresHeight}; {ModelPath} {mesh.triangles.Length / 3} triangles, " +
                       $"bounds min {mesh.bounds.min:F3} max {mesh.bounds.max:F3}, {mesh.subMeshCount} material slot(s)");
         }
@@ -108,10 +112,24 @@ namespace InnerFrame.CafeTerrace.EditorTools
             m.animationType = ModelImporterAnimationType.None; m.importAnimation = false;
             m.importBlendShapes = false; m.importCameras = false; m.importLights = false; m.importVisibility = false;
             m.useFileScale = true; m.globalScale = 1f; m.bakeAxisConversion = true;
-            m.meshCompression = ModelImporterMeshCompression.Off;   // the colour is in the vertices, as for the set
+            m.meshCompression = ModelImporterMeshCompression.Off;   // the light is in the vertex colours, as for the set
             m.isReadable = false; m.weldVertices = false;
             m.importNormals = ModelImporterNormals.Import; m.importTangents = ModelImporterTangents.None;
             m.SaveAndReimport();
+        }
+
+        static void ImportModelTexture()
+        {
+            var i = AssetImporter.GetAtPath(ModelTexturePath) as TextureImporter;
+            if (i == null) throw new Exception("[CT Frame] Not imported as a texture: " + ModelTexturePath + ". Run Assets/CafeTerrace/Tools~/clean_perspective_frame.py in Blender first.");
+            i.textureType = TextureImporterType.Default; i.sRGBTexture = true; i.alphaSource = TextureImporterAlphaSource.None;
+            i.mipmapEnabled = true; i.filterMode = FilterMode.Trilinear; i.anisoLevel = WiresAniso;   // seen close and at a slant
+            i.wrapMode = TextureWrapMode.Clamp;
+            i.maxTextureSize = ModelTextureMaxSize; i.textureCompression = TextureImporterCompression.Compressed;
+            var android = i.GetPlatformTextureSettings("Android");
+            android.overridden = true; android.format = TextureImporterFormat.ASTC_6x6; android.maxTextureSize = ModelTextureMaxSize;   // as the set's surfaces
+            i.SetPlatformTextureSettings(android);
+            i.SaveAndReimport();
         }
     }
 }

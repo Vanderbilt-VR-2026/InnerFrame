@@ -595,8 +595,10 @@ namespace InnerFrame.CafeTerrace
             yield return Settle(0.4f, 10);
             // the idle ray on the card's own panel (its title), the right ray presses Follow Vincent
             var follow = card.Buttons[0];
-            Check(follow.name == CT_ExitTrigger.GoOn && follow.name.Contains("The Starry Night"),
-                $"[rigScale {F(m)}] THE CARD'S BUTTON NAMES THE STARRY NIGHT (\"{follow.name}\")");
+            // 2026-12-10 (Cici: the destination is not named there): it was "THE CARD'S BUTTON NAMES THE STARRY NIGHT",
+            // name == GoOn && name.Contains("The Starry Night")
+            Check(follow.name == CT_ExitTrigger.GoOn && follow.name == "Follow Vincent",
+                $"[rigScale {F(m)}] THE CARD'S BUTTON READS JUST \"Follow Vincent\" (\"{follow.name}\")");
             var panel = card.Follow.DisplayCanvas.GetComponentsInChildren<VG_PanelInteraction>(true).FirstOrDefault(p => p.isActiveAndEnabled);
             var presser = CT_ChainPlayCheck.Cup ? L : R;   // -ctCup: the right hand holds the cup
             if (panel != null && !CT_ChainPlayCheck.Cup) yield return Aim(L, HandRest(L), panel.transform.position);

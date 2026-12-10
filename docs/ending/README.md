@@ -29,8 +29,12 @@ to the Gallery (`AS_Game.Leave`, `filmEnded`). Back to Gallery from the menu dur
   (3.8 × 2.14 m, about 65° wide) appears 3 m in front of where you were looking and **stays there** (it does not
   follow the head). At the end of Almond Studio the black turns into a canvas's cream as the film's last frame (the
   cream paper) fades, and the Gallery comes out of that cream; from the Gallery button the black fades back to the room.
-- **Hold the trigger (either hand) or Space for 1.2 s to skip.** "Hold the trigger to skip" fades in under the
-  screen after 3 s. A trigger already held when the film starts does not count until it has been released.
+- **Skip button: hold the trigger (either hand) for 1.2 s.** A button under the screen, on the dialogue box's dark
+  plate, says "Hold the trigger to skip" (in the Editor: "Hold Space or click to skip"; Space, E or the left mouse
+  button). It fades in after 3 s, or at once when you press, and a chrome-yellow bar along its foot fills while you
+  hold; full, the film skips. A trigger already held when the film starts does not count until it has been released.
+  The trigger is read through the Input System, bound as Almond Studio and Starry Night bind it, with the XR
+  InputDevices fallback (2026-12-09: before this, the hint showed but holding did nothing for Serena).
 - The picture has no sound. Its music (`InnerFrameEndingMusic.ogg`) plays from an AudioSource kept within 0.1 s of
   the picture, as the Entrance does with its handwriting. The scene's music (`EntranceAudioDirector`) goes quiet
   under it and comes back after.

@@ -26,6 +26,7 @@ namespace InnerFrame.Tutorial
             var manager = TutorialManager.Instance;
             var camera = Camera.main;
             if (manager == null || camera == null) return;
+            if (PaintingArrivalTitle.ForScene(gameObject.scene.name)) return; // the speaker caption owns this prompt
             if (starryConversation != null && starryConversation.PhysicalInstructions) { manager.Withdraw(this); return; }
             Vector3 at = GazePoint;
             Vector3 off = at - camera.transform.position;

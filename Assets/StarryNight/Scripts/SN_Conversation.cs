@@ -36,13 +36,6 @@ namespace InnerFrame.StarryNight
         {
             if (talker == null || game == null) return;
             talker.SceneContext = "Inside The Starry Night, on the hill with Vincent. Current activity: " + game.State;
-            // Keep the current action instruction; conversation is an additional choice.
-            if (!PhysicalInstructions && !talker.ConversationActive && !game.voice.Busy && !PlayerMenu.MenuOpen)
-            {
-                string line = game.ui.HintLine;
-                if (!string.IsNullOrEmpty(line) && !line.Contains("{B}"))
-                    game.ui.SetHint(game.ui.HintTitle, line + "\nHold {B} to ask Vincent");
-            }
         }
 
         void OnDestroy()

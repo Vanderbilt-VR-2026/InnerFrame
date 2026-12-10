@@ -12,6 +12,13 @@ namespace InnerFrame.PaintedBedroom
         public GameObject xrRig;
         public GameObject desktopRig;
 
+        System.Collections.IEnumerator Start()
+        {
+            yield return null; // allow the scene transition and local rig to initialise
+            while (!PaintingArrivalTitle.TryShow("BedroomArrivalTitle", Camera.main?.transform))
+                yield return null;
+        }
+
         void Awake()
         {
             bool headset = XRSettings.isDeviceActive;

@@ -95,6 +95,8 @@ namespace InnerFrame.AlmondStudio
             tree?.SetProgress(Branches);
             blossoms?.ResetAll();
             paintedBlossoms = 0;
+            localPaintStrokes = 0;
+            uncountedStroke = false;
             guides.Show(false);
             letterTaken = false;
             invitePhase = 0;
@@ -194,6 +196,8 @@ namespace InnerFrame.AlmondStudio
             triggerPressed = held && !triggerWas && !SceneInputBlocked;
             triggerWas = held;
             if (triggerPressed && PointAndPress()) triggerPressed = false;   // used on what you pointed at
+            if (!held || SceneInputBlocked) uncountedStroke = false;
+            else if (triggerPressed) uncountedStroke = State == AS_State.Paint && BrushHeld;
             float dt = Time.deltaTime;
             stateTime += dt;
             switch (State)
@@ -275,7 +279,11 @@ namespace InnerFrame.AlmondStudio
                 if (a <= layout.followToleranceDeg)
                 {
                     offBranchFor = 0f;
-                    if (t > br.progress) br.progress = t;
+                    if (t > br.progress)
+                    {
+                        br.progress = t;
+                        CountPaintStroke();
+                    }
                     end = br.WorldAt(br.progress);
                     if (br.progress >= layout.finishAt) Finish(Active);
                 }
@@ -302,7 +310,11 @@ namespace InnerFrame.AlmondStudio
             int n = blossoms.Paint(aim, layout.blossomBeamDegrees, layout.blossomBeamMetres);
             // Count only buds the visitor actually opened, excluding the automatic finale.
             paintedBlossoms += n;
-            if (n > 0) Input.Haptic(0.15f, 0.04f);
+            if (n > 0)
+            {
+                CountPaintStroke();
+                Input.Haptic(0.15f, 0.04f);
+            }
             if (blossoms.Fraction >= layout.blossomFinish)
             {
                 blossoms.OpenAllInAWave(layout.blossomWaveSeconds);
@@ -559,7 +571,22 @@ namespace InnerFrame.AlmondStudio
             if (brush != null && !brush.isSelected) brush.transform.SetPositionAndRotation(brushHome.position, brushHome.rotation);
         }
 
-        void LateUpdate() => FollowHand();
+        int localPaintStrokes;
+        bool uncountedStroke, arrivalTitleShown;
+
+        void CountPaintStroke()
+        {
+            if (!uncountedStroke) return;
+            localPaintStrokes++;
+            uncountedStroke = false;
+        }
+
+        void LateUpdate()
+        {
+            FollowHand();
+            if (!leaving && !arrivalTitleShown && localPaintStrokes >= PaintingArrivalTitle.RequiredPaintingStrokes)
+                arrivalTitleShown = PaintingArrivalTitle.TryShow("AlmondBlossomArrivalTitle", Camera.main?.transform);
+        }
         void OnEnable()
         {
             Application.onBeforeRender += FollowHand;   // the controller's newest pose, as XRI does
@@ -1142,7 +1169,6 @@ namespace InnerFrame.AlmondStudio
         {
             if (ui == null || (talker != null && talker.ConversationActive)) return;
             string line = hintLine;
-            if (talker != null && !string.IsNullOrEmpty(line)) line += $"\nHold {{{SpeechToProxy.ButtonKey}}} to ask Vincent";
             ui.SetHint(layout.hintTitle, line);
         }
     }

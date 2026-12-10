@@ -200,7 +200,7 @@ public class VanGoghCaption : MonoBehaviour
         bool near = eye != null && Vector3.Distance(eye.transform.position, transform.parent.position) <= HintWithin;
         string line = stateHint ?? MirrorHint(mirror != null ? mirror.Now : VG_MirrorStep.None)
                       ?? (InnerFrame.Tutorial.TutorialManager.Instance != null && InnerFrame.Tutorial.TutorialManager.Instance.HasAvailablePrompt
-                          ? null : idleHint?.Replace($" {idleKey} ", $" {{{idleKey}}} "));
+                          || ui.AskVincent != null ? null : idleHint?.Replace($" {idleKey} ", $" {{{idleKey}}} "));
         ui.SetHint(gameObject.scene.name == HintScene ? null : "", near ? line : null);
     }
 

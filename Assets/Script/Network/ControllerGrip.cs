@@ -2,18 +2,19 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Where the hand holding a controller is: the controller's grip pose, for the player bodies (NetworkPlayer sends it,
-/// PlayerViewArms reaches for it). The XR Interaction Toolkit's "Left/Right Controller" follows the pointer (aim) pose
-/// instead, which starts at the front tip of the controller and points where the rays go: right for the rays, but a
-/// hand put there sits too far forward and its angle depends on how the ray is tilted.
+/// Where the hand holding a controller is, for the player bodies (NetworkPlayer sends it, PlayerViewArms reaches for
+/// it): in the palm (the origin of the controller's grip pose), pointing where the controller points. The XR
+/// Interaction Toolkit's "Left/Right Controller" follows the pointer (aim) pose, whose origin is the front tip of the
+/// controller: right for the rays, but a hand put there sits too far forward.
 ///
 /// A sibling of the controller ("Left Controller Grip"), in the same tracking space, made by For. It is turned so it
 /// can be used like a controller by the bodies: forward along the fingers, up toward the thumb (the top of the
 /// controller), and its origin in the palm.
 ///
-/// OpenXR's grip pose, as Unity gets it (devicePosition/deviceRotation): the origin is the palm's centre; +Z runs
-/// through the closed hand along the handle, from the little finger to the thumb; +Y points from the palm along the
-/// fingers; +X is the palm's normal (to the left for both hands). GripToHand turns that into the frame above.
+/// Only the grip's position is used, not its rotation: that is the handle's, tilted well up from where the controller
+/// points by an amount that differs between controllers, and its +Y points from the palm back toward the wrist
+/// (taking it for the fingers folded each hand back into its own arm). Along the pointer, a controller held out in
+/// front is a straight hand.
 ///
 /// While the grip isn't tracked (hand tracking, a controller asleep, the Editor without a headset), it follows the
 /// controller instead.
@@ -21,11 +22,8 @@ using UnityEngine.InputSystem;
 [DefaultExecutionOrder(-100)]   // before NetworkPlayer and PlayerViewArms read it
 public class ControllerGrip : MonoBehaviour
 {
-    // fingers along +Z (from the grip's +Y), the thumb up along +Y (from the grip's +Z)
-    static readonly Quaternion GripToHand = Quaternion.LookRotation(Vector3.up, Vector3.forward);
-
     Transform controller;
-    InputAction position, rotation, tracked;
+    InputAction position, tracked;
 
     /// <summary>Whether the grip pose is tracked now (false: following the controller).</summary>
     public bool Tracked { get; private set; }
@@ -51,10 +49,9 @@ public class ControllerGrip : MonoBehaviour
     void Bind(string hand)
     {
         position = new InputAction("Grip Position", InputActionType.Value, $"<XRController>{hand}/devicePosition", expectedControlType: "Vector3");
-        rotation = new InputAction("Grip Rotation", InputActionType.Value, $"<XRController>{hand}/deviceRotation", expectedControlType: "Quaternion");
         // Value actions read the control's current state when enabled, not only after it changes
         tracked = new InputAction("Grip Tracked", InputActionType.Value, $"<XRController>{hand}/isTracked", expectedControlType: "Button");
-        position.Enable(); rotation.Enable(); tracked.Enable();
+        position.Enable(); tracked.Enable();
     }
 
     void OnEnable() => Application.onBeforeRender += Follow;
@@ -62,8 +59,8 @@ public class ControllerGrip : MonoBehaviour
 
     void OnDestroy()
     {
-        position?.Dispose(); rotation?.Dispose(); tracked?.Dispose();
-        position = rotation = tracked = null;
+        position?.Dispose(); tracked?.Dispose();
+        position = tracked = null;
     }
 
     void Update() => Follow();
@@ -71,14 +68,8 @@ public class ControllerGrip : MonoBehaviour
     void Follow()
     {
         Tracked = tracked != null && tracked.controls.Count > 0 && tracked.ReadValue<float>() > 0.5f
-                  && position.controls.Count > 0 && rotation.controls.Count > 0;
-        if (Tracked)
-        {
-            var rot = rotation.ReadValue<Quaternion>();
-            // no rotation yet (all zeros): not a pose
-            if (rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w < 0.5f) Tracked = false;
-            else { transform.SetLocalPositionAndRotation(position.ReadValue<Vector3>(), rot.normalized * GripToHand); return; }
-        }
-        if (controller != null) transform.SetLocalPositionAndRotation(controller.localPosition, controller.localRotation);
+                  && position.controls.Count > 0;
+        if (controller == null) return;
+        transform.SetLocalPositionAndRotation(Tracked ? position.ReadValue<Vector3>() : controller.localPosition, controller.localRotation);
     }
 }

@@ -4,11 +4,18 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.InputSystem.Utilities;
+using CommonUsages = UnityEngine.InputSystem.CommonUsages;
+using XRInputController = UnityEngine.InputSystem.XR.XRController;
 
 /// <summary>
 /// Play-mode look at your own arms (PlayerViewArms) without a headset: an empty floor, a camera as the eyes and two
-/// fake controllers, each with a stand-in "Controller Visual" model, for each body in PlayerAvatarBody.Order and a few
-/// poses. Fails if a shown hand ends up more than HandTolerance from its controller, the head, the hips or a shown
+/// fake controllers, each with a stand-in "Controller Visual" model and a simulated device whose OpenXR grip pose the
+/// hands reach for through ControllerGrip, as on a headset, for each body in PlayerAvatarBody.Order and a few
+/// poses. Fails if a shown hand ends up more than HandTolerance from its controller or bent more than BendTolerance
+/// from its forearm, the head, the hips or a shown
 /// upper arm (into its elbow) aren't folded away, a switched-off controller's arm still shows, or the controller models aren't hidden (and shown again
 /// after). Pictures from the eyes and from behind go to VIEW_ARMS_OUT (default: Temp/PlayerViewArms).
 /// Command line: -executeMethod PlayerViewArmsTest.RunFromCommandLine (exit 0 = passed). Menu: InnerFrame >
@@ -17,7 +24,8 @@ using UnityEngine;
 public static class PlayerViewArmsTest
 {
     const string KeyRunning = "PlayerViewArmsTest.running", KeyOut = "PlayerViewArmsTest.out", KeyExit = "PlayerViewArmsTest.exit";
-    const float HandTolerance = 0.15f;   // as PlayerAvatarPoseTest: the wrist sits 7-12 cm from the controller's origin
+    const float HandTolerance = 0.15f;   // as PlayerAvatarPoseTest: the wrist sits 7-12 cm from the palm (ControllerGrip)
+    const float BendTolerance = 75f;     // degrees between the hand and its forearm: about as far as a wrist bends (held forward: under 25)
     const float FoldedTolerance = 0.05f; // a folded bone is this close to the base of the neck
 
     // name, eye yaw/pitch, left and right controller position (relative to the eyes) and aim, and whether the left one is on
@@ -33,6 +41,8 @@ public static class PlayerViewArmsTest
     static double stepStarted;
     static PlayerViewArms arms;
     static Transform floorAt, eyes, left, right;
+    static Transform leftGrip, rightGrip;
+    static XRInputController leftDevice, rightDevice;
     static GameObject leftModel, rightModel;
     static Camera eyeCam, sideCam;
     static string outDir;
@@ -115,7 +125,9 @@ public static class PlayerViewArmsTest
         arms = new GameObject("PlayerViewArms (test)").AddComponent<PlayerViewArms>();
         arms.findRig = false;
         Pose();
-        arms.Bind(eyes, floorAt, left, right);
+        leftDevice = AddDevice(CommonUsages.LeftHand); rightDevice = AddDevice(CommonUsages.RightHand);
+        leftGrip = ControllerGrip.For(left, true); rightGrip = ControllerGrip.For(right, false);
+        arms.Bind(eyes, floorAt, left, right, leftGrip, rightGrip);
         ShowCurrent();
         step = 1; stepStarted = EditorApplication.timeSinceStartup;
     }
@@ -135,6 +147,46 @@ public static class PlayerViewArmsTest
         return c;
     }
 
+    static XRInputController AddDevice(InternedString hand)
+    {
+        var device = InputSystem.AddDevice<XRInputController>();
+        InputSystem.SetDeviceUsage(device, hand);
+        return device;
+    }
+
+    // The controller's OpenXR grip pose, as Unity gets it, for the pointer pose the fake controller stands in for: the
+    // palm, a little behind and below the pointer's origin, its +Z up the handle (from the little finger to the thumb),
+    // which a Touch controller tilts well up from where it points. Its +Y points back toward the wrist, not along the
+    // fingers: ControllerGrip once took it for the fingers and folded the hand back into its own arm.
+    static void SendGrip(XRInputController device, Transform controller)
+    {
+        if (device == null) return;
+        using (StateEvent.From(device, out var e))
+        {
+            device.isTracked.WriteValueIntoEvent(1f, e);
+            device.trackingState.WriteValueIntoEvent(3, e);
+            device.devicePosition.WriteValueIntoEvent(controller.position + controller.rotation * new Vector3(0, -0.03f, -0.05f), e);
+            device.deviceRotation.WriteValueIntoEvent(controller.rotation * Quaternion.Euler(-60, 0, 0), e);
+            InputSystem.QueueEvent(e);
+        }
+    }
+
+    // The angle between a hand and its forearm: 0 is a straight wrist, as in the body's T-pose (its prefab).
+    static float WristBend(Animator animator, HumanBodyBones hand, HumanBodyBones lower)
+    {
+        var rest = Resources.Load<PlayerAvatarRig>("PlayerAvatars/" + arms.BodyName).transform;
+        Transform h = animator.GetBoneTransform(hand), l = animator.GetBoneTransform(lower);
+        Transform rh = FindChild(rest, h.name), rl = FindChild(rest, l.name);
+        var straight = h.rotation * (Quaternion.Inverse(rh.rotation) * (rh.position - rl.position));
+        return Vector3.Angle(straight, h.position - l.position);
+    }
+
+    static Transform FindChild(Transform root, string name)
+    {
+        foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+        return null;
+    }
+
     static void ShowCurrent()
     {
         arms.Show(PlayerAvatarBody.Order[bodyIndex]);
@@ -151,6 +203,7 @@ public static class PlayerViewArmsTest
         left.SetPositionAndRotation(eye + turn * p.left, Quaternion.LookRotation(turn * p.leftAim, turn * Vector3.Cross(p.leftAim, Vector3.right).normalized + Vector3.up * 0.01f));
         right.SetPositionAndRotation(eye + turn * p.right, Quaternion.LookRotation(turn * p.rightAim, turn * Vector3.Cross(p.rightAim, Vector3.right).normalized + Vector3.up * 0.01f));
         left.gameObject.SetActive(p.leftOn);
+        SendGrip(leftDevice, left); SendGrip(rightDevice, right);
     }
 
     static void CheckAndShoot()
@@ -167,11 +220,14 @@ public static class PlayerViewArmsTest
         float boneSize = B(HumanBodyBones.Hips).lossyScale.y / 0.01f;
 
         // shown hands on their controllers, at full size
-        foreach (var (hand, ctl, on, side) in new[] { (B(HumanBodyBones.LeftHand), left, p.leftOn, "left"), (B(HumanBodyBones.RightHand), right, true, "right") })
+        foreach (var (hand, lowerBone, grip, on, side) in new[] { (HumanBodyBones.LeftHand, HumanBodyBones.LeftLowerArm, leftGrip, p.leftOn, "left"), (HumanBodyBones.RightHand, HumanBodyBones.RightLowerArm, rightGrip, true, "right") })
         {
-            float size = hand.lossyScale.y / boneSize;
-            float d = Vector3.Distance(hand.position, ctl.position);
-            Debug.Log($"[PlayerViewArmsTest] {who}: {side} hand {d * 100:F0} cm from its controller, {size * 100:F0}% size{(on ? "" : " (controller off)")}");
+            float size = B(hand).lossyScale.y / boneSize;
+            float d = Vector3.Distance(B(hand).position, grip.position);
+            float bend = on ? WristBend(animator, hand, lowerBone) : 0f;
+            if (!grip.GetComponent<ControllerGrip>().Tracked) failures.Add($"{who}: the {side} grip pose isn't tracked");
+            if (on && bend > BendTolerance) failures.Add($"{who}: {side} wrist bent {bend:F0} degrees");
+            Debug.Log($"[PlayerViewArmsTest] {who}: {side} hand {d * 100:F0} cm from its controller, {size * 100:F0}% size, wrist bent {bend:F0} degrees{(on ? "" : " (controller off)")}");
             if (on && d > HandTolerance) failures.Add($"{who}: {side} hand {d * 100:F0} cm from its controller");
             if (on && Mathf.Abs(size - 1f) > 0.05f) failures.Add($"{who}: {side} hand at {size * 100:F0}% size");
             if (!on && size > 0.05f) failures.Add($"{who}: {side} arm still shown with its controller off");
@@ -232,6 +288,9 @@ public static class PlayerViewArmsTest
 
     static void Finish(bool passed, string message)
     {
+        if (leftDevice != null) InputSystem.RemoveDevice(leftDevice);
+        if (rightDevice != null) InputSystem.RemoveDevice(rightDevice);
+        leftDevice = rightDevice = null;
         EditorApplication.update -= Tick;
         SessionState.EraseBool(KeyRunning);
         Debug.Log($"[PlayerViewArmsTest] {(passed ? "PASSED" : "FAILED")}: {message}");

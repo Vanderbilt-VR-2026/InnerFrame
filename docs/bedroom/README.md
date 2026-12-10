@@ -45,6 +45,14 @@ Without an active XR display, Play mode uses the scene's comparison camera. Hold
 - Check tracking after removing/replacing the headset and after brief sleep. Play for several minutes and report stuttering or discomfort.
 - Report the object, action and observed issue; screenshots or short videos help reproduce failures.
 
+## Arriving in the Painted Bedroom
+
+`PaintedBedroomArrival` (added by `PaintedBedroomRigSelector` when a headset is on) puts the player's **eyes** at a fixed spot in the room, facing in. Placing only the rig wasn't enough: it stands 31 cm from the back wall, so anyone standing further back than that in their own play space arrived behind the wall and fell. It also lays an invisible floor around the room, so stepping through a wall isn't a fall.
+
+Check it: `-executeMethod PaintedBedroomArrivalPlayCheck.RunFromCommandLine` (needs no headset; exit 0 = passed).
+
+On a Quest, please check: stand a metre or two away from the middle of your play space and turned around, come in from the Gallery, and see that you start inside, facing the bed; then step back through the wall, and see that you don't fall.
+
 ## Painted Bedroom sounds
 
 Footsteps and object sounds are added when the Painted Bedroom starts (`PaintedBedroomSounds`), so Import and Build can't remove them. They are local: each player hears only their own actions.

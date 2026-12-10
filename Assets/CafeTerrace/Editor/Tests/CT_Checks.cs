@@ -34,6 +34,8 @@ namespace InnerFrame.CafeTerrace
         {
             ("the perspective frame", "CT_framecheck.log", CT_FrameCheck.Run),
             ("the coffee", "CT_coffeecheck.log", CT_CoffeeCheck.Run),
+            // ---- task guidance (2026-12-10): its own rows, in CT_GuidanceCheck.cs. No mutant controls yet (see its summary) ----
+            ("the task guidance", "CT_guidancecheck.log", CT_GuidanceCheck.Run),
         };
 
         [MenuItem("Tools/InnerFrame/Cafe Terrace/Run all checks")]
@@ -113,10 +115,12 @@ namespace InnerFrame.CafeTerrace
             ( 0.4f, -3.3f, float.NaN, -50f, CT_HintKind.Back,    "behind, looking up"),
             ( 1.33f, 1.1f, float.NaN,  20f, CT_HintKind.Almost,  "within twice foundRadius"),
             (-0.44f,-1.67f, float.NaN, 20f, CT_HintKind.Almost,  "within twice foundRadius, behind"),
-            ( 0.44f, 0.22f,  3.3f,     20f, CT_HintKind.TurnLeft,  "on the spot, frame turned right of his heading"),
-            (-0.33f, 0.44f, -2.5f,     20f, CT_HintKind.TurnRight, "on the spot, frame turned left of his heading"),
-            ( 0.1f, -0.3f,   8f,       20f, CT_HintKind.TurnLeft,  "on the spot, frame turned far right"),
-            ( 0.3f,  0.1f,  -9f,       20f, CT_HintKind.TurnRight, "on the spot, frame turned far left"),
+            // 2026-12-10, position-only scoring: on the spot is Found whatever the frame's heading. These four expected
+            // TurnLeft, TurnRight, TurnLeft, TurnRight until then
+            ( 0.44f, 0.22f,  3.3f,     20f, CT_HintKind.Found,   "on the spot, frame turned right of his heading"),
+            (-0.33f, 0.44f, -2.5f,     20f, CT_HintKind.Found,   "on the spot, frame turned left of his heading"),
+            ( 0.1f, -0.3f,   8f,       20f, CT_HintKind.Found,   "on the spot, frame turned far right"),
+            ( 0.3f,  0.1f,  -9f,       20f, CT_HintKind.Found,   "on the spot, frame turned far left"),
             ( 0.22f, 0.11f,  0f,       20f, CT_HintKind.Found,   "on the spot, facing his way"),
             ( 0f,    0f,     0.4f,     20f, CT_HintKind.Found,   "exactly on it, a little off his heading"),
         };
@@ -136,12 +140,12 @@ namespace InnerFrame.CafeTerrace
             string c = CT_FrameQuest.LinePlantOrPutDown, a = CT_FrameQuest.TextFor(CT_FrameHint.ReadyToLook).line;
             Check(c.StartsWith("Let go") && c.IndexOf("{A}", StringComparison.Ordinal) > 0 && !c.Contains("put it down"),
                 $"C leads with letting go and names A second, and no longer calls the let-go \"put it down\": \"{c}\"");
-            Check(a == CT_FrameQuest.LineLookOrPlant && a.Contains("trigger") && a.IndexOf("let go", StringComparison.Ordinal) < a.IndexOf("{A}", StringComparison.Ordinal) && a.IndexOf("let go", StringComparison.Ordinal) > 0,
-                $"A, the first hint in a hand, names the trigger, then letting go, then A: \"{a}\"");
-            // the plate splits a line at its one button and rebuilds it with a space either side: none may sit at an end
+            Check(a == CT_FrameQuest.LineHoldToLook && a.Contains("trigger") && !a.Contains("{") && a.IndexOf("let go", StringComparison.OrdinalIgnoreCase) < 0,
+                $"A, the first hint in a hand, names the trigger only: the plant is C's (2026-12-10; since 12-09 it named the trigger, then letting go, then A): \"{a}\"");
+            // the plate splits a line at its one button and rebuilds it with a space either side: none may sit at the start
             var withKey = new[] { c, a }.Where(t => t.Contains("{")).ToList();
-            Check(withKey.All(t => { int o = t.IndexOf('{'), e = t.IndexOf('}'); return o > 0 && e < t.Length - 1 && t[o - 1] == ' ' && t[e + 1] == ' '; }),
-                $"each button sits inside its line, a space either side: {string.Join(" | ", withKey)}");
+            Check(withKey.Count > 0 && withKey.All(t => { int o = t.IndexOf('{'); return o > 0 && t[o - 1] == ' '; }),
+                $"each button comes after words, a space before it (2026-12-10: C ends with its button; until then none could sit at either end): {string.Join(" | ", withKey)}");
             var lines = new[] { CT_FrameHint.ReadyToLook, CT_FrameHint.Looking, CT_FrameHint.Looked, CT_FrameHint.PlantedRight, CT_FrameHint.PlantedWrong, CT_FrameHint.Refused }.Select(CT_FrameQuest.TextFor).ToList();
             Check(lines.All(t => !string.IsNullOrEmpty(t.title) && !string.IsNullOrEmpty(t.line) && !t.title.Contains('\n') && !t.line.Contains('\n')
                                  && t.line.Count(ch => ch == '{') <= 1),
@@ -152,15 +156,18 @@ namespace InnerFrame.CafeTerrace
         /// line; and since the let-go fix (2026-12-09) A, which names the plant too (LineLookOrPlant, was LineHoldToLook
         /// alone), C, whose text now leads with letting go (the same constant, new words), and F, new: a refused let-go
         /// says E's words. Since the coffee ending (2026-12-09) G, new: a Finish that waits for the coffee (CT_Coffee) is
-        /// answered on the plate; its title by why (CT_FrameQuest.TextFor with the wait; CT_CoffeeCheck).</summary>
+        /// answered on the plate; its title by why (CT_FrameQuest.TextFor with the wait; CT_CoffeeCheck). Since the task
+        /// guidance (2026-12-10) each title names its step (B, C and D new titles, H new: the task before the frame is
+        /// taken) and E says which test failed: its text here is the spot's, its heading's in CT_GuidanceCheck.</summary>
         static readonly Dictionary<CT_FrameHint, (string, string)> HintTexts = new Dictionary<CT_FrameHint, (string, string)>
         {
             [CT_FrameHint.None] = (null, null),
-            [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineHoldToLook + " · let go or press {A} to plant it"),
-            [CT_FrameHint.Looking] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LineRelease),
-            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleFind, CT_FrameQuest.LinePlantOrPutDown),
-            [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitlePlanted, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
-            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
+            [CT_FrameHint.Untaken] = (CT_FrameQuest.TitleTask, CT_FrameQuest.LineTakeFrame),
+            [CT_FrameHint.ReadyToLook] = (CT_FrameQuest.TitleFind, "Hold the trigger to look through."),
+            [CT_FrameHint.Looking] = (CT_FrameQuest.TitleLook, CT_FrameQuest.LineRelease),
+            [CT_FrameHint.Looked] = (CT_FrameQuest.TitleStand, CT_FrameQuest.LinePlantOrPutDown),
+            [CT_FrameHint.PlantedRight] = (CT_FrameQuest.TitleFound, CT_FrameQuest.LinePullOut + " · " + CT_FrameQuest.LineMoveOn),
+            [CT_FrameHint.PlantedWrong] = (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineWalkOn),
             [CT_FrameHint.Refused] = (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
             [CT_FrameHint.FinishWaits] = (CT_FrameQuest.TitleCupFirst, CT_FrameQuest.LineThenHeAsks),
         };
@@ -171,7 +178,7 @@ namespace InnerFrame.CafeTerrace
             var all = (CT_FrameHint[])Enum.GetValues(typeof(CT_FrameHint));
             var changed = all.Where(h => !HintTexts.ContainsKey(h) || CT_FrameQuest.TextFor(h) != HintTexts[h]).ToArray();
             Check(all.Length == HintTexts.Count && changed.Length == 0,
-                $"NO OTHER STATE CHANGED: B, E and none as before, A, C and F as the let-go fix made them, G as the coffee made it; D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
+                $"NO OTHER STATE CHANGED: none as before, A, C and F as the let-go fix made them, G as the coffee made it, A, B, C, D, E and H as the task guidance and its demo copy made them (2026-12-10); D is \"{CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight).line}\"" +
                 (changed.Length > 0 ? $" (differs: {string.Join(", ", changed)})" : ""));
             bool Has(CT_FrameHint h) { var (t, l) = CT_FrameQuest.TextFor(h); return (t != null && t.Contains(CT_FrameQuest.LineMoveOn)) || (l != null && l.Contains(CT_FrameQuest.LineMoveOn)); }
             var with = all.Where(Has).ToArray();
@@ -355,25 +362,28 @@ namespace InnerFrame.CafeTerrace
                 Check(planted && Mathf.Abs(Mathf.DeltaAngle(before, after)) < 1f,
                     at + $"{held}, planted with A: it stands at the held heading within 1 degree (held {before:F2}, stands {after:F2}, diff {Mathf.DeltaAngle(before, after):F2})");
                 if (planted) { plants++; if (rightA) scoredRight++; }
-                Check(!rightA || offA <= tolerance,
-                    at + $"{held}, planted with A and scored {(rightA ? "right" : "wrong")}: a plant scored right stands within {tolerance} degrees of his heading ({offA:F2} off)");
+                // 2026-12-10: it was "a plant scored right stands within 14 degrees of his heading" (the heading was scored)
+                for (int k = 0; k < Mathf.CeilToInt((w.settleSeconds + 0.3f) * 60f); k++) carry.Step(1f / 60f);
+                Check(rightA && !carry.Settling && OffHis() < 1f,
+                    at + $"{held}, planted with A: scored right (position only), and it then settles to his heading ({offA:F2} off at the plant, {OffHis():F2} after {w.settleSeconds} s)");
                 // the grip let go instead, from the same hold
                 carry.Take(); HoldTurned(turned);
                 before = Yaw();
                 carry.LetGo();
-                for (int k = 0; k < 90; k++) carry.Step(1f / 60f);   // longer than a glide back to its rest (returnSeconds)
-                after = Yaw();
+                after = Yaw();   // at the let-go itself, before any step: a right plant then settles (2026-12-10; it was read 90 steps later)
+                bool plantedAtLetGo = carry.Planted;
+                for (int k = 0; k < 90; k++) carry.Step(1f / 60f);   // longer than a glide back to its rest (returnSeconds), and than the settle
                 float offLetGo = OffHis(); bool rightLetGo = carry.Planted && w.PlantedCorrect;
-                Check(carry.Planted && !carry.Returning && Mathf.Abs(Mathf.DeltaAngle(before, after)) < 1f,
-                    at + $"{held}, the grip let go: it stands where it was let go, at the held heading within 1 degree (held {before:F2}, stands {after:F2}, diff {Mathf.DeltaAngle(before, after):F2}; planted {carry.Planted}, at rest {carry.AtRest})");
+                Check(plantedAtLetGo && carry.Planted && !carry.Returning && Mathf.Abs(Mathf.DeltaAngle(before, after)) < 1f,
+                    at + $"{held}, the grip let go: at the let-go it stands at the held heading within 1 degree, and it is not on its way back (held {before:F2}, stands {after:F2}, diff {Mathf.DeltaAngle(before, after):F2}; planted {carry.Planted}, at rest {carry.AtRest})");
                 Check(carry.Planted && rightLetGo == rightA,
                     at + $"{held}, the grip let go: scored as A is from the same hold ({(rightLetGo ? "right" : "wrong")}; A: {(rightA ? "right" : "wrong")})");
                 if (carry.Planted) { plants++; if (rightLetGo) scoredRight++; }
-                Check(!rightLetGo || offLetGo <= tolerance,
-                    at + $"{held}, let go and scored {(rightLetGo ? "right" : "wrong")}: a plant scored right stands within {tolerance} degrees of his heading ({offLetGo:F2} off)");
+                Check(rightLetGo && !carry.Settling && offLetGo < 1f,
+                    at + $"{held}, let go: scored right (position only), and it has settled to his heading ({offLetGo:F2} off; it was \"a plant scored right stands within {tolerance} degrees\")");
             }
-            // the rows above mean something only if some plants were scored right and some wrong
-            Check(scoredRight > 0 && scoredRight < plants, at + $"the five headings give plants scored right and wrong: {scoredRight} right of {plants}");
+            // 2026-12-10, position only: all of them are right. It was "the five headings give plants scored right and wrong"
+            Check(plants == 10 && scoredRight == plants, at + $"on his spot every heading plants right: {scoredRight} right of {plants}");
         }
 
         static void InScene(float? rigScale, float? worldScale)
@@ -410,7 +420,8 @@ namespace InnerFrame.CafeTerrace
             var ui = quest.UI;
             for (int k = 0; k < 60; k++) quest.Step(1f / 60f);
             Check(quest.State == CT_FrameStep.TakeTheFrame && quest.LastLine == CT_FrameQuest.LineTake, at + "the steps start at \"Take the frame\" with Vincent's first line");
-            Check(quest.Hint == CT_FrameHint.None && quest.HintLine == null && ui != null && !ui.HintVisible, at + "NOT IN A HAND, NOT PLANTED RIGHT (untaken): no hint");
+            Check(quest.Hint == CT_FrameHint.Untaken && quest.HintTitle == CT_FrameQuest.TitleTask && quest.HintLine == CT_FrameQuest.LineTakeFrame && ui != null && ui.HintVisible,
+                at + "NOT IN A HAND, NOT PLANTED (untaken): the task (H), since 2026-12-10; it was no hint");
             var head = new GameObject("CT_CheckHead").transform; w.Head = head;
             Quaternion heading = cafe.PainterPose.rotation; Vector3 spot = cafe.PainterPose.position, eyeUp = Vector3.up * 1.6f * m;
             // the head there and the frame in its hand, turned `turned` from his heading; no time passes
@@ -455,7 +466,7 @@ namespace InnerFrame.CafeTerrace
             Hold(spot + heading * Vector3.right * (w.foundRadius + w.leaveMargin + 0.03f) * m, 0f);
             Check(w.State == CT_FrameState.Warm && lost == 1, at + $"just outside it: Warm again, OnLostFound ({w.Distance:F2} player m)");
             Hold(spot, w.foundYawDegrees + w.leaveYawMargin + 3f);
-            Check(w.State == CT_FrameState.Warm && w.Score < 1f && w.Score > 0f, at + $"on the spot but turned {w.YawError:F0} degrees: Warm, score {w.Score:F2}");
+            Check(w.State == CT_FrameState.Found && w.Score < 1f && w.Score > 0f, at + $"on the spot but turned {w.YawError:F0} degrees: Found, position only (2026-12-10; it was Warm), score {w.Score:F2}");
             Hold(spot, 0f);
             Check(w.State == CT_FrameState.Found && found == 2 && w.OverlayAlpha == 1f && w.EdgeStrength == 1f, at + $"on the spot, facing his way, looking: Found, full alpha {w.OverlayAlpha:F2}, gold edge {w.EdgeStrength:F0}");
             planted = carry.TryPlant();
@@ -480,8 +491,8 @@ namespace InnerFrame.CafeTerrace
             else Skip(at + "planted right, clear of the easel: no easel renderer under Vincent");
             Check(quest.State == CT_FrameStep.NightWithoutBlack && quest.Hint == CT_FrameHint.PlantedRight && quest.LastLine == CT_FrameQuest.LinePlantedRight, at + "and the steps end at \"A night without black\"");
             Check(entered.SequenceEqual(new[] { CT_FrameStep.FindThePainting, CT_FrameStep.NightWithoutBlack }), at + $"the steps were entered in order, each once: {string.Join(", ", entered)}");
-            Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 5,
-                at + $"four lines given to Vincent by the steps in all: {quest.LinesGiven}; five placeholder lines with the parchment's offer (given by the bootstrap)");
+            Check(quest.LinesGiven == 4 && CT_FrameQuest.PlaceholderLines.Length == 6,
+                at + $"four lines given to Vincent by the steps in all: {quest.LinesGiven}; six placeholder lines with the parchment's offer (given by the bootstrap) and the ghost's (five before 2026-12-10)");
 
             // ---- looking: the picture only while the trigger is held; one chime per arrival ----
             var sounds = boot.Sounds; var voice = boot.Voice;
@@ -542,26 +553,25 @@ namespace InnerFrame.CafeTerrace
             }
             CT_HintKind Pure(Vector2 v, (int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got) row) =>
                 CT_FrameHints.Classify(v, row.found, row.turnBy, r, yawUnit);
-            Vector2 Right((int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got) row) => CT_FrameHints.SpotFromHead(row.head, row.headYaw, spot, m);
             bool IsTurn(CT_HintKind k) => k == CT_HintKind.TurnLeft || k == CT_HintKind.TurnRight;
             Check(rows.All(x => x.got == Pure(CT_FrameHints.SpotFromHead(x.head, x.headYaw, spot, m), x)), at + "the frame's hints match CT_FrameHints' own maths on every row");
-            // six likely mistakes, run on the same rows: the table must catch each. Four in where to go, two in which way to turn
+            // four likely mistakes in where to go, run on the same rows: the table must catch each. Until 2026-12-10 there
+            // were two more, in which way to turn ("turn sign reversed", "turn of the face, not the frame"), with a row
+            // that the reversed sign got every turn row wrong: since position-only scoring the frame gives no turn hint
+            // (on the spot is Found), so the table has no turn rows left to catch them with. CT_FrameHints.Classify's
+            // turn branch is still there, reached by nothing in the scene
             var mistakes = new (string name, Func<(int c, float heading, Vector3 head, float headYaw, bool found, float turnBy, CT_HintKind? got), CT_HintKind> kindOf)[]
             {
                 ("world axes", x => Pure(CT_FrameHints.SpotFromHead(x.head, 0f, spot, m), x)),
                 ($"Vincent's left and right (his heading, {vincentYaw:F1} degrees)", x => Pure(CT_FrameHints.SpotFromHead(x.head, vincentYaw, spot, m), x)),
                 ("turned-the-wrong-way (+yaw)", x => Pure(CT_FrameHints.SpotFromHead(x.head, -x.headYaw, spot, m), x)),
                 ("vector reversed (head minus spot)", x => Pure(CT_FrameHints.SpotFromHead(spot, x.headYaw, x.head, m), x)),
-                ("turn sign reversed", x => CT_FrameHints.Classify(Right(x), x.found, -x.turnBy, r, yawUnit)),
-                ("turn of the face, not the frame", x => CT_FrameHints.Classify(Right(x), x.found, Mathf.DeltaAngle(x.headYaw, hisYaw), r, yawUnit)),
             };
             int turnRows = rows.Count(x => IsTurn(HintCases[x.c].expected));
-            Check(turnRows == 4 * HintHeadings.Length, at + $"the table has turn-left and turn-right rows at every heading: {turnRows}");
+            Check(turnRows == 0 && rows.All(x => !x.got.HasValue || !IsTurn(x.got.Value)), at + $"position only: the frame gives no turn hint at any heading, and the table expects none (2026-12-10; it had {4 * HintHeadings.Length} turn rows): {turnRows}");
             foreach (var (name, kindOf) in mistakes)
             {
                 var caught = rows.Where(x => kindOf(x) != HintCases[x.c].expected).ToList();
-                if (name == "turn sign reversed")
-                    Check(caught.Count(x => IsTurn(HintCases[x.c].expected)) == turnRows, at + $"with the turn's sign reversed, every turn row is wrong at every heading: {caught.Count(x => IsTurn(HintCases[x.c].expected))} of {turnRows}");
                 var byHeading = HintHeadings.Select(h => $"{h}: {caught.Count(x => x.heading == h)}");
                 Check(caught.Count > 0, at + $"the table catches the {name} mistake: {caught.Count} of {rows.Count} rows wrong (by heading {string.Join(", ", byHeading)})");
                 foreach (float h in HintHeadings)
@@ -654,7 +664,7 @@ namespace InnerFrame.CafeTerrace
             bool Active(Component c) => c != null && c.gameObject.activeSelf;
             // what the plate shows, read back from its own texts: the title row, and the line with its button in braces
             (string title, string line, int rows) OnPlate() => (Active(titleText) ? titleText.text : null,
-                before.text + (Active(key) && letter != null ? $" {{{letter.text}}} {after.text}" : ""),
+                (before.text + (Active(key) && letter != null ? $" {{{letter.text}}} {after.text}" : "")).TrimEnd(),   // a button at the line's end (C, 2026-12-10) leaves nothing after it
                 (Active(titleText) ? 1 : 0) + 1 + (Active(extra) ? extra.text.Split('\n').Length : 0));
             var plateRect = plate.transform.Find("Plate") as RectTransform ?? (RectTransform)plate.transform;
             // seen from the eye looking through the opening (90 degrees): the plate is above it, never over it, in view,
@@ -705,8 +715,8 @@ namespace InnerFrame.CafeTerrace
                 Check(quest.Hint == CT_FrameHint.None && !ui.HintVisible && quest.HintLine == null, at + $"{what}: no hint (visible {ui.HintVisible})");
             }
             Check(new[] { false, true }.All(held => new[] { false, true }.All(look => new[] { false, true }.All(seen => CT_FrameQuest.HintFor(held, true, false, look, seen) == CT_FrameHint.PlantedWrong)))
-                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleNotHere, CT_FrameQuest.LineTryAgain),
-                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleNotHere}\" / \"{CT_FrameQuest.LineTryAgain}\"");
+                  && CT_FrameQuest.TextFor(CT_FrameHint.PlantedWrong) == (CT_FrameQuest.TitleWrong, CT_FrameQuest.LineWalkOn),
+                at + $"planted wrong is E whatever the hand and the trigger: \"{CT_FrameQuest.TitleWrong}\" / \"{CT_FrameQuest.LineWalkOn}\"");
             carry.Take(); Hold(spot + heading * Vector3.forward * 1.0f * m, 0f);
             Check(carry.TryPlant() && !w.PlantedCorrect, at + "planted a metre too far, for the hint");
             ExpectHint(CT_FrameHint.PlantedWrong, "E. NOT IN A HAND, PLANTED WRONG: not left blank");

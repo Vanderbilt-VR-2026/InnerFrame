@@ -171,8 +171,13 @@ namespace InnerFrame.CafeTerrace
                 }
             }
             Check(unmarked.Count == 0, $"EVERY NEW LINE AND HINT IS A PLACEHOLDER, so marked in its source: 7 constants{(unmarked.Count > 0 ? "; not: " + string.Join(", ", unmarked) : "")}");
-            Check(CT_Coffee.PlaceholderLines.SequenceEqual(new[] { CT_Coffee.LineCoffee, CT_Coffee.LineDrink, CT_Coffee.LineBack }) && CT_Coffee.LineBack.Contains("Finish"),
-                $"three lines of his for the coffee; the one after he is back names the way on, Finish: \"{CT_Coffee.LineBack}\"");
+            // 2026-12-10: it was "the one after he is back names the way on, Finish" (LineBack.Contains("Finish")). His line is
+            // now the invitation, with no place and no later year in it; the way on is named by the plate once he is home (D)
+            var home = CT_FrameQuest.TextFor(CT_FrameHint.PlantedRight, true, CT_FinishWait.None, false, CT_CoffeeStep.Home);
+            Check(CT_Coffee.PlaceholderLines.SequenceEqual(new[] { CT_Coffee.LineCoffee, CT_Coffee.LineDrink, CT_Coffee.LineBack })
+                  && (home.title + " " + home.line).Contains("Finish")
+                  && !new[] { "Saint-Rémy", "Saint-Remy", "1889", "Arles", "Starry", "Gallery" }.Any(x => CT_Coffee.LineBack.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0),
+                $"three lines of his for the coffee; the one after he is back is the invitation, naming no place and no year (\"{CT_Coffee.LineBack}\"), and the plate names the way on, Finish: \"{home.title}\" / \"{home.line}\"");
             var (gt, gl) = CT_FrameQuest.TextFor(CT_FrameHint.FinishWaits);
             var (vt, vl) = CT_FrameQuest.TextFor(CT_FrameHint.FinishWaits, true, CT_FinishWait.VincentComing);
             Check(gt == CT_FrameQuest.TitleCupFirst && gl == CT_FrameQuest.LineThenHeAsks && vt == CT_FrameQuest.TitleVincentComing && vl == CT_FrameQuest.LineThenHeAsks

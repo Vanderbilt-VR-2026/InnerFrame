@@ -36,6 +36,11 @@ namespace InnerFrame.CafeTerrace
     /// else in the project. The action is made here in code, as SpeechToProxy and PlayerVoice make theirs, so no
     /// input action asset changes, and it is enabled only while the frame is held: the rest of the time A is free.
     ///
+    /// THE SETTLE (2026-12-10): a plant scored right is then eased, over a short glide, to where it stands best (SettleTo,
+    /// asked by CT_PerspectiveFrame, which knows where that is): round the given point on the ground, angle and distance
+    /// eased together, so it never passes through the visitor standing there, upright all the way. Taking it again stops
+    /// the glide where it is. A wrong plant is never moved: it stands at the heading it was held at.
+    ///
     /// Every length here is in PLAYER metres and is multiplied by MetresToWorld (the layout's rigScale), given in Bind.
     /// It knows nothing about the painting or the viewpoint: CT_PerspectiveFrame does.
     /// </summary>
@@ -62,6 +67,8 @@ namespace InnerFrame.CafeTerrace
         /// <summary>Its colliders are triggers now: in a hand, or on its way back to its rest after a refused let-go.</summary>
         public bool CollidersAreTriggers { get; private set; }
         public bool Returning => returning;
+        /// <summary>Planted, and still easing to where SettleTo asked (see the class summary).</summary>
+        public bool Settling => settling;
         /// <summary>How many plants have been refused (no ground within reach), by A or by letting go.</summary>
         public int PlantsRefused { get; private set; }
 
@@ -83,9 +90,10 @@ namespace InnerFrame.CafeTerrace
         XRGrabInteractable grab;
         Rigidbody body;
         Collider[] own;
-        bool planting, returning, heldByCode, hooked, letGoPending;
-        float returnT;
-        Pose returnFrom;
+        bool planting, returning, heldByCode, hooked, letGoPending, settling;
+        float returnT, settleT, settleSeconds;
+        Pose returnFrom, settleFrom, settleTo;
+        Vector3 settleAround;
 
         XRGrabInteractable Grab => grab != null ? grab : grab = GetComponent<XRGrabInteractable>();
         Rigidbody Body => body != null ? body : body = GetComponent<Rigidbody>();
@@ -98,7 +106,7 @@ namespace InnerFrame.CafeTerrace
             transform.localScale = Vector3.one * MetresToWorld;
             Rest = rest;
             Place(rest);
-            AtRest = true; Planted = false; returning = false;
+            AtRest = true; Planted = false; returning = false; settling = false;
             Hook();   // also here: in edit mode (the checks) OnEnable does not run
             Solidity();
         }
@@ -148,7 +156,7 @@ namespace InnerFrame.CafeTerrace
 
         void Began()
         {
-            returning = false; letGoPending = false;
+            returning = false; letGoPending = false; settling = false;   // taken mid-glide: it stays where it got to
             bool wasPlanted = Planted;
             Planted = false; AtRest = false;
             Solidity();
@@ -188,10 +196,27 @@ namespace InnerFrame.CafeTerrace
 
         void Update() => Step(Time.deltaTime);
 
-        /// <summary>The way back to its rest after a refused let-go, `dt` seconds on. Update calls it; the checks call it
-        /// in edit mode.</summary>
+        /// <summary>Planted: eases it from where it stands to `to` over `seconds`, round `around` (world; only its place on
+        /// the ground counts). Nothing while it is not planted. Step moves it.</summary>
+        public void SettleTo(Pose to, float seconds, Vector3 around)
+        {
+            if (!Planted) return;
+            settleFrom = new Pose(transform.position, transform.rotation);
+            settleTo = to; settleAround = around; settleT = 0f; settleSeconds = seconds;
+            settling = seconds > 0f;
+            if (!settling) Place(to);
+        }
+
+        /// <summary>The way back to its rest after a refused let-go, and the settle of a right plant, `dt` seconds on.
+        /// Update calls it; the checks call it in edit mode.</summary>
         public void Step(float dt)
         {
+            if (settling)
+            {
+                settleT += Mathf.Max(0f, dt) / Mathf.Max(0.01f, settleSeconds);
+                Place(SettlePose(Mathf.SmoothStep(0f, 1f, settleT)));
+                if (settleT >= 1f) settling = false;
+            }
             if (!returning) return;
             returnT += Mathf.Max(0f, dt) / Mathf.Max(0.01f, returnSeconds);
             float k = Mathf.SmoothStep(0f, 1f, returnT);
@@ -263,6 +288,21 @@ namespace InnerFrame.CafeTerrace
         {
             forward.y = 0f;
             return forward.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(forward).eulerAngles.y : fallback;
+        }
+
+        /// <summary>Where the settle is at `k` (0 to 1): its bearing and distance from `settleAround` on the ground eased
+        /// together, the shorter way round, its height straight; the heading eased the shorter way.</summary>
+        Pose SettlePose(float k)
+        {
+            Vector3 a = settleFrom.position - settleAround, b = settleTo.position - settleAround;
+            a.y = 0f; b.y = 0f;
+            float ra = a.magnitude, rb = b.magnitude;
+            float bearingB = Mathf.Atan2(b.x, b.z) * Mathf.Rad2Deg;
+            float bearingA = ra > 1e-4f ? Mathf.Atan2(a.x, a.z) * Mathf.Rad2Deg : bearingB;
+            float bearing = bearingA + Mathf.DeltaAngle(bearingA, bearingB) * k;
+            Vector3 flat = Quaternion.Euler(0f, bearing, 0f) * Vector3.forward * Mathf.Lerp(ra, rb, k);
+            var at = new Vector3(settleAround.x + flat.x, Mathf.Lerp(settleFrom.position.y, settleTo.position.y, k), settleAround.z + flat.z);
+            return new Pose(at, Quaternion.Slerp(settleFrom.rotation, settleTo.rotation, k));
         }
 
         void Place(Pose pose)

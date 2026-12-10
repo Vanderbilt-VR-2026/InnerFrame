@@ -20,7 +20,7 @@ namespace InnerFrame.CafeTerrace
     ///   3. The cup (CT_Cup): taken with the grip; triggers while held, solid again on the table.
     ///   4. Drunk from at the mouth: a sip, the level drops, and at the first sip his one line (LineDrink).
     ///   5. Let go, it goes back to the table. Once it has been drunk from and is out of the hand he walks back to his easel
-    ///      and says where the way on is (LineBack: Charlyne's Finish plate). The coffee is optional: nothing waits on it.
+    ///      and invites the visitor on (LineBack; the plate names Charlyne's Finish plate, CT_FrameQuest.TitleFinish). The coffee is optional: nothing waits on it.
     ///
     /// THE WAY ON stays Charlyne's: the visitor presses "Finish visiting the café" (CT_ExitTrigger.FinishVisit) and her
     /// flow (VG_ExitFlow) asks. Nothing here presses it (docs/cafe-terrace/README.md: "Exploring should leave you in Café
@@ -43,9 +43,10 @@ namespace InnerFrame.CafeTerrace
     public class CT_Coffee : MonoBehaviour
     {
         // ---- PLACEHOLDER LINES (for Serena to replace) -------------------------------------------------------------
-        public const string LineCoffee = "Before you go, let me bring you a coffee. I will set it on the table by the street."; // PLACEHOLDER
-        public const string LineDrink = "Good, no? Coffee tastes better under this sky.";                                 // PLACEHOLDER
-        public const string LineBack = "When you are ready, press Finish by my easel. I will be here.";                  // PLACEHOLDER
+        public const string LineCoffee = "You have earned a cup. Sit a moment — the coffee here is worth the walk."; // PLACEHOLDER
+        public const string LineDrink = "Good, is it not. I painted half this terrace waiting on one of those.";    // PLACEHOLDER
+        // the invitation: no place and no year in it (he is in Arles, September 1888). The way on is the plate's (TitleFinish)
+        public const string LineBack = "Take your time. And when you are ready — there is a sky I would rather show you than paint. Will you come and look at it with me?"; // PLACEHOLDER
         public static readonly string[] PlaceholderLines = { LineCoffee, LineDrink, LineBack };
         // -------------------------------------------------------------------------------------------------------------
 
@@ -324,7 +325,7 @@ namespace InnerFrame.CafeTerrace
             Drop(Walk); Walk = null;
             if (alive != null && aliveWas) alive.enabled = true;
             Enter(CT_CoffeeStep.Home);
-            if (!FinishPressed && Cup.Sips > 0) Say(LineBack);   // the way on: her Finish plate, by his easel
+            if (!FinishPressed && Cup.Sips > 0) Say(LineBack);   // the invitation; the plate names her Finish plate
         }
 
         /// <summary>One leg of his walk: a new VG_Lead on this object for his Figure, as CT_ExitTrigger makes hers.</summary>

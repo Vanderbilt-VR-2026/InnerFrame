@@ -48,7 +48,9 @@ public static class VG_UI
         image.raycastTarget = false;
         if (slice <= 0f) return image;
         image.type = Image.Type.Sliced;
-        float canvasPixelsPerUnit = parent.GetComponentInParent<Canvas>().referencePixelsPerUnit;
+        // Idle prompts can be built while their shared canvas is hidden between lines.
+        // Include that canvas so a failed lookup cannot leave a half-built, empty plate behind.
+        float canvasPixelsPerUnit = parent.GetComponentInParent<Canvas>(true).referencePixelsPerUnit;
         image.pixelsPerUnitMultiplier = sprite.border.x * canvasPixelsPerUnit / (sprite.pixelsPerUnit * U(slice));
         return image;
     }

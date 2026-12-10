@@ -121,13 +121,16 @@ namespace InnerFrame.AlmondStudio
             State = s;
             Painting = false;
             stateTime = 0f;
+            DropHelp();   // that step is done: he stops telling you how
+            idleFor = 0f;
+            helpSaid = 0;
             switch (s)
             {
                 case AS_State.Arrive:
                     // he holds Theo's letter out to you: the hand-over stops with his arm out (giveHoldAt)
                     Pose(layout.vincentGiveClip, holdAt: () => layout.giveHoldAt);
                     Say(layout.lineArrive);
-                    Hint(letterInHand != null ? layout.hintLetter : layout.hintOpen);
+                    Hint(letterInHand != null ? layout.hintPickLetter : layout.hintOpen);
                     break;
                 case AS_State.ReadLetter:
                     // the letter comes up in front of you: Theo's news; he stands happily from now on
@@ -152,11 +155,14 @@ namespace InnerFrame.AlmondStudio
                 case AS_State.TakeBrush:
                     invitePhase = 0; turnTo = vincentYaw;
                     Pose(layout.vincentRestClip);
-                    Hint(layout.hintBrush);
+                    Say(layout.lineTakeBrush);
+                    Hint(layout.hintPickBrush);
                     break;
                 case AS_State.Paint:
-                    Say(layout.linePaint);
-                    Hint(blossoms != null ? layout.hintSweep : layout.hintFollow);
+                    brushWasHeld = BrushInUse;
+                    halfwaySaid = false;
+                    Say(blossoms != null ? layout.lineSweep : layout.linePaint);
+                    Hint(PaintHint);
                     guides.Show(true);
                     break;
                 case AS_State.Done:
@@ -237,9 +243,15 @@ namespace InnerFrame.AlmondStudio
                     break;
             }
             HoldAndTurn(dt);
+            StepHelp(dt);
             StepLines();
             KeepStoryContext();
             var cam = Camera.main;
+            bool letterWanted = State == AS_State.Arrive && letterInHand != null;
+            if (letterWanted && letterGrab == null) letterGrab = letterInHand.GetComponent<XRSimpleInteractable>();
+            guides.Cue(layout, letterWanted ? letterInHand : BrushWanted ? brush.transform : null,
+                       letterWanted ? letterGrab != null && letterGrab.isHovered : brush != null && brush.isHovered,
+                       cam != null ? cam.transform : null, dt);
             guides.Refresh(Branches, Active, cam != null ? cam.transform.position : layout.paintEye, dt);
         }
 
@@ -482,9 +494,10 @@ namespace InnerFrame.AlmondStudio
                     if (PointsAtWindow(ray)) { window.Open(); return true; }
                     return false;
                 case AS_State.TakeBrush:
-                case AS_State.Paint:   // put down, or its holder left the room: anyone may take it up
+                case AS_State.Paint:   // let go of, or its holder left the room: the trigger takes it
                     if (hand == null || brush == null || BrushHeld || BrushFollowing) return false;   // the Editor fallback has G; another player has it
-                    if (Vector3.Distance(hand.position, brush.transform.position) <= brushHandReach || PointsAt(ray, brush.transform.position))
+                    if (Vector3.Distance(hand.position, brush.transform.position) <= brushHandReach || PointsAt(ray, brush.transform.position) ||
+                        (brushTip != null && PointsAt(ray, brushTip.position)))   // or at its top, under the arrow
                     {
                         HoldBrushIn(hand);
                         return true;
@@ -726,6 +739,7 @@ namespace InnerFrame.AlmondStudio
             if (letterView != null) letterView.Hide(atOnce: true);
             guides.Show(false);
             guides.HideBeam();
+            guides.Cue(layout, null, false, null, 0f);
             if (PlayerMenu.MenuOpen) PlayerMenu.Instance.Toggle();   // its Back started this: out of the way of the last look
 
             if (filmEnded || VG_EndingFilm.Playing)
@@ -854,7 +868,7 @@ namespace InnerFrame.AlmondStudio
         readonly Dictionary<string, AudioClip> lineClips = new Dictionary<string, AudioClip>();   // null: no voice for it
         readonly List<string> toVoice = new List<string>();
         bool voicing, lineLoading;
-        string lineNow;
+        string lineNow, lineComing;   // being said; waiting for its voice (while lineLoading)
         float lineEndsAt;
         Coroutine lineRoutine;
 
@@ -874,7 +888,9 @@ namespace InnerFrame.AlmondStudio
             if (ui != null) ui.Voice = talker.voice;   // the music ducks under him (EntranceAudioDirector)
             // his lines in the order he says them, so each is ready when its moment comes
             if (VincentVoice.Enabled)
-                foreach (var l in new[] { layout.lineArrive, layout.lineHappy, layout.linePoint, layout.lineInvite, layout.linePaint, layout.lineDone, layout.lineEasel })
+                foreach (var l in new[] { layout.lineArrive, layout.lineHappy, layout.linePoint, layout.lineInvite, layout.lineTakeBrush,
+                                          blossoms != null ? layout.lineSweep : layout.linePaint, layout.lineHalfway, layout.lineDone, layout.lineEasel,
+                                          layout.helpLetter, layout.helpWindow, layout.helpSweep })
                     Want(l, false);
         }
 
@@ -935,6 +951,7 @@ namespace InnerFrame.AlmondStudio
         IEnumerator PlayLine(string line)
         {
             lineLoading = true;
+            lineComing = line;
             float waitFrom = Time.time;
             while (VincentVoice.Enabled && !lineClips.ContainsKey(line) && Time.time - waitFrom < lineVoiceWait) yield return null;
             lineLoading = false;
@@ -963,6 +980,87 @@ namespace InnerFrame.AlmondStudio
             // he talks while the line is up: nods and a slight sway, in code (AS_VincentLook), over any clip
             float seconds = clip != null ? clip.length : Mathf.Clamp(line.Length * 0.065f, 2f, 9f);
             if (vincent != null && vincent.TryGetComponent<AS_VincentLook>(out var look)) look.Talk(seconds);
+        }
+
+        // ------------------------------------------------------------------------------- he tells you what to do
+
+        float idleFor;       // quiet seconds in which nothing happened
+        int helpSaid, openedSeen;
+        bool brushWasHeld, halfwaySaid;
+        XRSimpleInteractable letterGrab;
+
+        /// <summary>You are to take the brush: after the window opens, or when you let go of it while painting.</summary>
+        bool BrushWanted => (State == AS_State.TakeBrush || State == AS_State.Paint) && brush != null && !BrushInUse;
+
+        /// <summary>You hold the brush, or another player does (AlmondLink): then there is none for you to take.</summary>
+        bool BrushInUse => BrushHeld || BrushFollowing;
+
+        /// <summary>While painting: what to do with the brush, where to take it, or nothing while another player paints.</summary>
+        string PaintHint => BrushFollowing ? null : !BrushHeld ? layout.hintPickBrush : blossoms != null ? layout.hintSweep : layout.hintFollow;
+
+        /// <summary>What he says if you don't do this step (null: nothing to do now).</summary>
+        string HelpNow()
+        {
+            switch (State)
+            {
+                case AS_State.Arrive: return letterInHand != null ? layout.helpLetter : layout.helpWindow;
+                case AS_State.Invite: return invitePhase == 3 ? layout.helpWindow : null;
+                case AS_State.TakeBrush: return BrushFollowing ? null : layout.lineTakeBrush;
+                case AS_State.Paint: return BrushFollowing ? null : !BrushHeld ? layout.lineTakeBrush : blossoms != null ? layout.helpSweep : null;
+                default: return null;   // reading the letter is left quiet; the hint says how to put it down
+            }
+        }
+
+        void StepHelp(float dt)
+        {
+            if (State == AS_State.Paint)
+            {
+                if (BrushInUse != brushWasHeld)
+                {
+                    // let go of (it is back by the window, glowing) or taken again: the hint follows at once, his voice later
+                    brushWasHeld = BrushInUse;
+                    DropHelp();
+                    idleFor = 0f;
+                    helpSaid = 0;
+                    Hint(PaintHint);
+                }
+                if (blossoms != null && blossoms.Opened != openedSeen) { openedSeen = blossoms.Opened; idleFor = 0f; }
+            }
+            bool quiet = lineNow == null && !lineLoading && lineQueue.Count == 0 && (talker == null || (!talker.IsBusy && !talker.ConversationActive));
+            if (!quiet || SceneInputBlocked) return;
+            if (State == AS_State.Paint && blossoms != null && BrushHeld && !halfwaySaid && blossoms.Fraction >= layout.blossomFinish * 0.5f)
+            {
+                halfwaySaid = true;
+                Say(layout.lineHalfway);
+                return;
+            }
+            string help = HelpNow();
+            if (string.IsNullOrEmpty(help) || helpSaid >= layout.helpTimes) return;
+            idleFor += dt;
+            if (idleFor < layout.helpSeconds) return;
+            idleFor = 0f;
+            helpSaid++;
+            Say(help);
+        }
+
+        bool IsHelp(string line) => line == layout.lineTakeBrush || line == layout.lineSweep || line == layout.lineHalfway ||
+                                    line == layout.helpLetter || line == layout.helpWindow || line == layout.helpSweep;
+
+        /// <summary>You did it: an instruction being said, or about to be, stops. His story lines still finish.</summary>
+        void DropHelp()
+        {
+            if (talker == null) return;
+            lineQueue.RemoveAll(IsHelp);
+            if (lineLoading && IsHelp(lineComing))
+            {
+                if (lineRoutine != null) StopCoroutine(lineRoutine);
+                lineRoutine = null;
+                lineLoading = false;
+            }
+            if (lineNow == null || !IsHelp(lineNow)) return;
+            if (!talker.IsBusy && talker.voice != null) talker.voice.Stop();
+            lineNow = null;
+            if (ui != null) ui.EndSpeech();
         }
 
         /// <summary>Makes `line`'s voice in the background (first: before the others waiting).</summary>
@@ -1014,14 +1112,14 @@ namespace InnerFrame.AlmondStudio
             switch (State)
             {
                 case AS_State.Arrive:
-                    return "A letter from Theo has just come. You are holding it out to the visitor and asking them to read it to you; you don't know its news yet.";
+                    return "A letter from Theo has just come. You are holding it out to the visitor (it glows gold, with an arrow over it) and asking them to read it to you; you don't know its news yet.";
                 case AS_State.ReadLetter:
                     return "The visitor is reading Theo's letter to you now; you are waiting to hear the news.";
                 case AS_State.Invite:
                     return News + "You are overjoyed. The almond tree outside the window is coming into blossom, and you want to paint something " +
                            "for the baby's room; you have asked the visitor to help, starting by opening the window.";
                 case AS_State.TakeBrush:
-                    return News + "The window is open onto the almond tree. A brush stands in a glass on the sill; the visitor is to take it.";
+                    return News + "The window is open onto the almond tree. Your brush stands in a glass on the window sill, glowing gold with an arrow over it; the visitor is to take that one, not the two on the table.";
                 case AS_State.Paint:
                     return News + "With your brush the visitor is waking the almond tree into blossom, branch by branch, through the open window.";
                 default:

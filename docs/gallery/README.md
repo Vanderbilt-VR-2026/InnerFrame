@@ -241,6 +241,10 @@ the bench or The Bedroom changed, then **Build Layout**. Check it with **Tools >
 (`GalleryLayoutCheck`: order, places, no stands, every painting pointable, labels, spotlights, the light budget, a second
 run changing nothing; each with a control that must fail) and, in Play mode, `GalleryLayoutPlayCheck` (simulated XR input:
 point, rim, trigger, menu, Enter into each scene from 2 m, 5 m and across the room; the menu's closing rules; the music).
+The start sign beside Vincent's portrait has its own Play check, `GalleryStartCaptionPlayCheck`
+(**InnerFrame > Gallery > Run Start Caption Play Check**): at rigScale 1 / worldScale 1, 1 / 1.125 and 0.8 / 0.9, each with the
+sign off and on, its line from the next stop, where it hangs, what it covers on screen, and Vincent's own panels unchanged
+against the run without it.
 
 Batch:
 
@@ -252,6 +256,7 @@ Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Ga
 Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryLayoutCheck.RunBatch -glLog <file>
 Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryDecorCheck.RunBatch -quit
 Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryLayoutPlayCheck.RunBatch -gpOut <dir>
+Unity -batchmode -projectPath . -executeMethod InnerFrame.Gallery.EditorTools.Tests.GalleryStartCaptionPlayCheck.RunBatch -gscOut <dir>
 ```
 
 To rebuild the meshes from Cici's Tripo GLBs (the `gallery-tripo` folder, not in the repo):

@@ -188,7 +188,28 @@ namespace InnerFrame.CafeTerrace
             until = Time.realtimeSinceStartup + 120f;
             while (!exit.FinishButton.interactable && Time.realtimeSinceStartup < until) yield return null;
             if (!Require(exit.FinishButton.interactable, "her Finish plate can be pressed (Vincent quiet, nothing blocking)")) yield break;
-            yield return Press(L, plate);
+            // ---- FINISH WITH THE OTHER HAND'S RAY RESTING ON A SHOWN PANEL (2026-12-10, demo blocker "the way on does
+            // nothing"). On a headset the idle hand points somewhere: Vincent's caption, the frame's hint plate, any shared
+            // panel, each a VG_PanelInteraction. One ray resting on one within reach makes ConsumingInput, and with it
+            // PlayerMenu.MenuOpen, true for the whole scene; Finish's guard and its interactable read MenuOpen, so the plate
+            // went grey and dropped every press. The stand-in is a shared panel made the way they all are (Attach). ----
+            var standIn = StandInPanel(eye.position + (EyeRight * 0.35f + EyeAhead * 0.9f - Vector3.up * 0.25f) * m);
+            yield return Aim(R, HandRest(R), standIn.TransformPoint(standIn.rect.center));
+            yield return Settle(0.3f, 8);
+            bool resting = VG_PanelInteraction.ConsumingInput && PlayerMenu.MenuOpen && !PlayerMenu.BlocksSceneInput;
+            string idle = State(); bool live = exit.FinishButton.interactable;
+            yield return Press(L, plate, lowerOther: false);
+            until = Time.realtimeSinceStartup + 10f;
+            while (!flow.CardOpen && Time.realtimeSinceStartup < until) yield return null;
+            Check(resting && live && flow.CardOpen,
+                $"FINISH pressed with the left ray WHILE THE RIGHT RAY RESTS ON A SHOWN PANEL (an idle hand): the plate stays live and the card opens " +
+                $"(the right ray on the panel: ConsumingInput and MenuOpen true, BlocksSceneInput false: {resting}; plate interactable {live}; card open {flow.CardOpen}; {idle})");
+            Destroy(standIn.root.gameObject);
+            if (!flow.CardOpen)
+            {
+                Info("diagnosis: the same Finish press with the right ray lowered off every panel follows");
+                yield return Press(L, plate);
+            }
             until = Time.realtimeSinceStartup + 30f;
             while (!flow.CardOpen && Time.realtimeSinceStartup < until) yield return null;
             card = flow.card;
@@ -470,10 +491,27 @@ namespace InnerFrame.CafeTerrace
         bool RayOn(NearFarInteractor h, Transform target) =>
             h.TryGetCurrentUIRaycastResult(out var r) && r.gameObject != null && r.gameObject.transform.IsChildOf(target);
 
-        /// <summary>A trigger press through XRI's UI (the interactor's uiPressInput), the other hand's ray lowered first.</summary>
-        IEnumerator Press(NearFarInteractor h, RectTransform target)
+        /// <summary>A shared world panel facing the eye at `at`, made as every shared panel is (VG_PanelInteraction.Attach on
+        /// a world-space canvas), 0.4 x 0.25 player m: the stand-in for Vincent's caption or a hint plate.</summary>
+        RectTransform StandInPanel(Vector3 at)
         {
-            yield return Lower(h == R ? L : R);
+            var rect = new GameObject("CT_CheckStandInPanel", typeof(RectTransform)).GetComponent<RectTransform>();
+            var canvas = rect.gameObject.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
+            rect.position = at; rect.rotation = Quaternion.LookRotation(at - eye.position);
+            rect.localScale = Vector3.one * m / VG_UI.UnitsPerMetre;
+            rect.sizeDelta = new Vector2(0.4f, 0.25f) * VG_UI.UnitsPerMetre;
+            var face = VG_UI.Rect("Panel", rect, new Vector2(0.5f, 0.5f), Vector2.zero);
+            face.sizeDelta = rect.sizeDelta;
+            face.gameObject.AddComponent<Image>().color = new Color(0.1f, 0.15f, 0.3f, 1f);
+            VG_PanelInteraction.Attach(face, rect, canvas);
+            return face;
+        }
+
+        /// <summary>A trigger press through XRI's UI (the interactor's uiPressInput), the other hand's ray lowered first
+        /// (unless `lowerOther` is false: it stays where it rests).</summary>
+        IEnumerator Press(NearFarInteractor h, RectTransform target, bool lowerOther = true)
+        {
+            if (lowerOther) yield return Lower(h == R ? L : R);
             yield return Aim(h, HandRest(h), target.TransformPoint(target.rect.center));
             int on = 0; float until = Time.realtimeSinceStartup + 3f;
             while (on < 5 && Time.realtimeSinceStartup < until) { yield return null; on = RayOn(h, target) ? on + 1 : 0; }

@@ -17,6 +17,8 @@
     --verify FILE      after baking, render the painter's view twice: Cycles with the lights (truth) and
                        albedo x lightmap with no lights (what Unity shows); write them side by side to FILE
     --verify-samples N samples for the verify renders (default 128)
+    --rig sun=E,sky=E,fill=E   override the light energies of RIG for a trial bake
+    --keep-liftables   leave the objects you can pick up in the bake (their contact shadows stay, also when moved)
 
 Why this exists (10/29, notes/painterly-research/FINDINGS.md "路二"): Unity's own baker never gave the
 soft, bright daylight the target sheet has; Cycles did at the first try. So the light is computed here
@@ -84,6 +86,10 @@ RIG = {
     "sky": {"energy": 594.0, "color": (1.0, 0.91, 0.78), "outside_m": 0.10, "oversize_m": 0.10, "tilt_deg": 25.0,   # placed from the Window's bounds in make_rig (the room moved, 11/12)
             "no_direct": ["Window", "Room_Ceiling"]},   # objects the sky light skips (light linking): the frame it sits against, the ceiling (W11/W12: lit directly it read as a ceiling lamp)
     "world": {"color": (0.95, 0.93, 0.90), "strength": 0.0, "outside_strength": 12.0},   # outside_strength: only while baking the scenery outside the window, which the sky must light (review 11/13: it read as dusk at 108 vs the sheet's 176)
+    # a large soft light on the painter's-side wall (behind the viewer) facing the window, like a sunlit wall
+    # bouncing daylight back: lifts the faces that look away from the window. 0 = off. (11/15, Charlyne: "ambient
+    # is lacking, local exposure too high, overall a bit dark"; the sun hardly reaches the painter's view)
+    "fill": {"energy": 0.0, "color": (1.0, 0.95, 0.88), "width_frac": 0.8, "height_frac": 0.7, "off_wall_m": 0.15},
     "material_glow": 0.0,     # multiplies every material's if_emission in the bake (1 = as the data says); unlit stays
     "clamp_indirect": 8.0, "max_bounces": 8, "roughness": 0.85,
 }
@@ -273,6 +279,20 @@ def make_rig(scene, window_parts, extra_excluded=()):
         log(f"sky light excludes {len(coll.objects)} parts (window frame, ceiling)")
     except Exception as e:   # older Blender: no light linking
         log(f"WARNING light linking unavailable ({e}); the window frame may clip")
+    f = RIG.get("fill", {})
+    if f.get("energy", 0) > 0 and "Room_Walls" in bpy.data.objects:
+        lo = Vector((1e9,) * 3); hi = Vector((-1e9,) * 3)
+        for ob in parts_of(bpy.data.objects["Room_Walls"]):
+            for c in ob.bound_box:
+                wv = ob.matrix_world @ Vector(c); lo = Vector(map(min, lo, wv)); hi = Vector(map(max, hi, wv))
+        fd = bpy.data.lights.new("LM_Fill", "AREA"); fd.shape = "RECTANGLE"
+        fd.size, fd.size_y = (hi.x - lo.x) * f["width_frac"], (hi.z - lo.z) * f["height_frac"]
+        fd.energy = f["energy"]; fd.color = f["color"]
+        fill = bpy.data.objects.new("LM_Fill", fd); scene.collection.objects.link(fill)
+        fill.location = ((lo.x + hi.x) / 2, lo.y + f["off_wall_m"], (lo.z + hi.z) / 2)
+        fill.rotation_euler = Vector((0, 1, 0)).to_track_quat("-Z", "Z").to_euler()   # faces the window wall (+Y)
+        if hasattr(fill, "visible_camera"): fill.visible_camera = False
+        log(f"fill light {fd.size:.2f} x {fd.size_y:.2f} m, {fd.energy:.0f} W at {tuple(round(v, 2) for v in fill.location)}")
     w = RIG["world"]
     world = scene.world or bpy.data.worlds.new("LM_World"); scene.world = world
     world.use_nodes = True
@@ -397,15 +417,17 @@ def bake_object(scene, emp, parts, size, sun=None, sky=None):
     E = pixels(emit).copy()
     set_emit_white(mats, 0.0)
     Dsun = None
-    if sun is not None:                           # the sun alone, direct only: hide the sky light for this pass
-        if sky is not None: sky.hide_render = True
+    if sun is not None:                           # the sun alone, direct only: hide every other light for this pass
+        others = [o for o in bpy.data.objects if o.type == "LIGHT" and o is not sun and not o.hide_render]
+        for o in others: o.hide_render = True     # 11/15: the fill light was counted as "sun", so Unity's realtime sun
+                                                  # shadow darkened the fill on the bed's foot board (stripes, a grid)
         direct = new_float_image(f"lmS_{emp.name}", size)
         for m in mats:
             m.node_tree.nodes["bake_target"].image = direct
         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT"}, margin=BAKE_MARGIN, use_clear=True)
         Dsun = pixels(direct).copy()
         bpy.data.images.remove(direct)
-        if sky is not None: sky.hide_render = False
+        for o in others: o.hide_render = False
     bpy.data.images.remove(diffuse); bpy.data.images.remove(emit)
     bpy.ops.object.select_all(action="DESELECT")
     return D + E, Dsun
@@ -558,8 +580,19 @@ def verify(scene, baked, liftables, out_png, samples):
 
 # ---------------------------------------------------------------------------------------------
 
+def apply_rig_overrides(argv):
+    """--rig sun=7.4,sky=445,fill=600: scale-free overrides of the energies, for trying a balance without editing RIG."""
+    if "--rig" not in argv or argv.index("--rig") + 1 >= len(argv):
+        return
+    for kv in argv[argv.index("--rig") + 1].split(","):
+        k, v = kv.split("=")
+        RIG[k]["energy"] = float(v)
+    log(f"rig override: sun {RIG['sun']['energy']}, sky {RIG['sky']['energy']}, fill {RIG['fill']['energy']}")
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    apply_rig_overrides(argv)
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else d
     out = opt("--out")
     if not out:
@@ -604,6 +637,14 @@ def main():
     for ob in bpy.data.objects:
         if ob.name.endswith("_ink"):
             ob.hide_render = True
+    # The objects you can pick up must not leave their shadows in the room's lightmaps: they move, and the shadow
+    # would stay behind (11/15 review: the near chair's back and woven seat printed stripes and a grid on the bed's
+    # foot board). Their own shadows come from Unity's realtime sun.
+    if "--keep-liftables" not in argv:           # trial switch: bake with the liftables in place (contact shadows, but they stay when moved)
+        for emp in room_objects():
+            if emp.name in liftables:
+                for ob in emp.children_recursive:
+                    ob.hide_render = True
     used = {s.material for emp in room_objects() for ob in parts_of(emp) for s in ob.material_slots if s.material}
     for m in used:
         rebuild_material(m)

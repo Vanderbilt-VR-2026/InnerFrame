@@ -120,6 +120,14 @@ namespace InnerFrame.CafeTerrace.EditorTools
 
             var shot = cafe.layout.shots.FirstOrDefault(s => s.name == CT_FrameBootstrap.PaintingShot);
             if (shot.name != CT_FrameBootstrap.PaintingShot) { Fail($"the layout has no \"{CT_FrameBootstrap.PaintingShot}\" view"); return; }
+            if (Environment.GetCommandLineArgs().Contains("-ctFramePreview"))
+            {
+                HideWhatThePainterDidNotSee();
+                PreviewOpenFrame(cafe, shot);
+                Now = Stage.None;
+                EditorApplication.Exit(0);
+                return;
+            }
             byte[] png;
             var hidden = HideWhatThePainterDidNotSee();
             try { png = CT_Shots.RenderShot(cafe.layout, cafe.World, shot); }
@@ -151,6 +159,56 @@ namespace InnerFrame.CafeTerrace.EditorTools
             foreach (var c in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None))
                 if (c.enabled) { c.enabled = false; undo.Add(() => c.enabled = true); }
             return undo;
+        }
+
+        static void PreviewOpenFrame(CT_Bootstrap cafe, CT_Layout.Shot shot)
+        {
+            var boot = UnityEngine.Object.FindAnyObjectByType<CT_FrameBootstrap>();
+            var rest = boot.Frame;
+            var foot = rest.plantAnchor.position;
+            var prop = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/FramePreview/Frame.fbx"));
+            var mount = new GameObject("FramePreviewMount").transform;
+            prop.transform.SetParent(mount,true);
+            mount.SetPositionAndRotation(foot, Quaternion.Euler(0,-9f,0));
+            var mesh = prop.GetComponentsInChildren<MeshRenderer>();
+            var bounds = mesh[0].bounds;
+            foreach (var r in mesh) bounds.Encapsulate(r.bounds);
+            Debug.Log($"Frame initial dimensions {bounds.size}, local axes {prop.transform.localEulerAngles}");
+            if (bounds.size.y < Mathf.Max(bounds.size.x,bounds.size.z)) throw new InvalidOperationException("Imported frame is horizontal");
+            mount.localScale *= 1.86f / bounds.size.y;
+            bounds=mesh[0].bounds;
+            foreach(var r in mesh) bounds.Encapsulate(r.bounds);
+            mount.position += foot-new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
+            const string texPath="Assets/FramePreview/Base.jpg";
+            var texture=AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if(texture==null) throw new InvalidOperationException("Missing frame texture");
+            texture.anisoLevel=8;
+            Debug.Log($"Frame preview: texture {texture.width}x{texture.height}, planted at {foot}, {mesh.Length} mesh renderers");
+
+            foreach(var r in mesh)
+            {
+                var materials=r.sharedMaterials;
+                for(int i=0;i<materials.Length;i++)
+                {
+                    bool cut=materials[i].name.Contains("Cut");
+                    var mat=new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                    mat.SetFloat("_Smoothness",0.13f);
+                    if(cut) mat.SetColor("_BaseColor",new Color(.54f,.36f,.23f));
+                    else mat.SetTexture("_BaseMap",texture);
+                    materials[i]=mat;
+                }
+                r.sharedMaterials=materials;
+            }
+            void Save(string name, Vector3 eye, Vector3 target, float fov)
+            {
+                var look=Quaternion.LookRotation(target-eye).eulerAngles;
+                shot.position=CT_Layout.ToUnity(eye)/cafe.layout.worldScale;
+                shot.yaw=look.y;shot.pitch=-Mathf.DeltaAngle(0,look.x);
+                shot.verticalFov=fov;shot.width=1920;shot.height=1440;
+                File.WriteAllBytes("/private/tmp/ct5-"+name+".png",CT_Shots.RenderShot(cafe.layout,cafe.World,shot));
+            }
+            Save("scene",foot+new Vector3(.25f,1.60f,-2.75f),foot+new Vector3(.25f,1.12f,0),51f);
+            Save("detail",foot+new Vector3(.16f,1.65f,-.80f),foot+Vector3.up*1.65f,36f);
         }
 
         static void Fail(string why)

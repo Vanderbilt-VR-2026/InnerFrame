@@ -2,6 +2,12 @@
 
 The Gallery painting menu and the Bedroom's Follow Vincent exit both lead to this scene. See [Meeting Vincent](vincent.md) for the controls, painting sources, test record and handoff to #218 and #217.
 
+## Café crowd in Play Mode (December 2)
+
+Open `Assets/CafeTerrace/Scenes/CafeTerrace.unity` and press Play. The scene loads the installed crowd prefab alongside Vincent. Three patrons sit at existing chairs, the youth walks down the street and settles, and three pedestrians and the waiter use the approved standing idle. The horse and coach stay parked. The seated driver shares the dark-coat patron’s rig.
+
+**Tools > InnerFrame > Cafe Terrace > Rebuild Crowd** regenerates `Resources/CT_CafeCrowd.prefab` from the installed models, motion and diffuse maps. For a repeatable batch Play Mode capture, use `-executeMethod InnerFrame.CafeTerrace.EditorTools.CT_CrowdReview.RunInstalled`. The probe exits after writing painter, side and coach views plus motion and contact measurements to `Logs/CrowdReview/`. The editor needs graphics enabled for camera captures.
+
 ## Environment baseline (November 11)
 
 Owner: Charlyne (Sprint 4, #141). The square in front of the café in Arles at night: the yellow wall and awning, the
